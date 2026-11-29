@@ -1,0 +1,33 @@
+# 05 — Multiplayer design (online up to 8, teams)
+
+## Modes
+1. **Couch 2P** — exact original: one screen, split view, keyboard + gamepads. Runs fully offline.
+2. **Online FFA** — 2–8 players, each own screen/camera.
+3. ~~Online teams~~ — **decided: one player per side** (no shared teams), so "team" = player.
+4. Later/optional: couch-on-online (2 split-screen players on one device joining an online match).
+
+## Netcode approach: server-authoritative, snapshot + client prediction for own pilot
+- Clients send inputs only (up/down/left/right/jump/shoot ≈ 6 bits per tick).
+- Server runs the shared TS sim at 60 Hz, broadcasts state snapshots at ~20 Hz with delta compression.
+- Clients interpolate other entities ~100 ms behind; predict their own pilot/ship and reconcile.
+- Why not lockstep (despite the old replay system recording inputs)? JS float determinism across
+  browsers/devices is risky, and one slow iPad would stall 7 others. Server-authority also prevents cheating.
+
+## Bandwidth sanity check
+8 players × factories → maybe 150–300 ships + bullets alive. Ships ~16 bytes quantized each, bullets
+mostly derivable from spawn events. ~3–6 KB per snapshot × 20 Hz ≈ 60–120 KB/s per client worst case —
+fine, but cap entities (lifespans already help) and send bullets as spawn events, not per-tick state.
+
+## Game design changes needed for >2 players
+- **Map generation:** mirror-of-2 becomes radial/rotational symmetry for N players (or N team bases).
+  Scale arena & planet count with players (e.g. 6–8 planets per player).
+- **Win condition:** "11 of 16" → percentage (e.g. own ≥ 65% of planets for 10 s), per team.
+- **Ownership:** planet team = set of teams present; contested if >1 team.
+- **Identity split:** playerId (= side), colour (8 distinct colours), input slot, camera. Code still uses `team` 1/2 — generalise to 1..8.
+- **Boarding:** decided — any pilot can board any ship, including enemy ships (boarding captures it).
+- **Camera:** online players get a full-screen view; minimap shows all teams.
+- **Spawn protection / starting planets** for each player.
+
+## Lobby & infra
+Room code / link invite, ready-up, team picker, host settings (planet count, win %, speed). Reconnect on drop.
+Region: one EU server is fine to start.

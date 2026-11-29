@@ -1,0 +1,203 @@
+// @ts-check
+// Port of obj_u_ship_01 + init_ship / apply_controls / set_move_ship / ai_* scripts.
+import { GAME, SHIPS } from './data.js';
+import { ldx, ldy, pdir, pdist, compareAngles } from './gm.js';
+
+/** @typedef {import('./world.js').World} World */
+/** @typedef {import('./pilot.js').Pilot} Pilot */
+
+export class Ship {
+  /** @param {string} type */
+  constructor(id, type, team, x, y, creator) {
+    const d = SHIPS[type];
+    this.id = id;
+    this.kind = 'ship';
+    this.def = d;
+    this.team = team;
+    this.x = x; this.y = y;
+    this.angle = 0; // image_angle
+    this.direction = 0; // movement direction (only updated while thrusting)
+    this.speed = 0;
+    this.tSpeed = 0;
+    this.hp = d.hp;
+    this.maxSpeed = d.maxSpeed;
+    this.turnMax = d.turnMax;
+    this.loaded = d.maxLoaded;
+    this.state = 'ready';
+    /** @type {any} */
+    this.tar = null;
+    this.xPatrol = 0; this.yPatrol = 0;
+    /** @type {any} */
+    this.creator = creator;
+    /** @type {Pilot|null} */
+    this.pilotRef = null;
+    this.ctl = { up: false, down: false, left: false, right: false, shoot: false };
+    this.fireTimer = 1;
+    this.patrolTimer = d.patrolRate;
+    this.buildTimer = d.buildRate > 0 ? d.buildRate : 0;
+    this.lifeTimer = d.lifespan;
+    this.dead = false;
+    this.explodeOnDeath = true;
+    this.radius = d.radius;
+  }
+
+  /** Begin step: AI state machine or player controls. */
+  beginStep(/** @type {World} */ world) {
+    this.ctl = { up: false, down: false, left: false, right: false, shoot: false };
+    const pilot = this.pilotRef;
+    if (pilot) {
+      this.maxSpeed = this.def.maxSpeed * GAME.playerSpeedFactor;
+      this.turnMax = this.def.turnMax * GAME.playerTurnFactor;
+      const c = pilot.ctl;
+      const raw = pilot.in;
+      if (Math.hypot(raw.sx, raw.sy) > 0.5) {
+        // analog: point the stick where you want to fly
+        const stickAngle = pdir(0, 0, raw.sx, raw.sy);
+        const d = compareAngles(stickAngle, this.angle);
+        this.ctl.up = true;
+        if (d > 5) this.ctl.right = true; else if (d < -5) this.ctl.left = true;
+      } else {
+        this.ctl.up = c.up; this.ctl.down = c.down; this.ctl.left = c.left; this.ctl.right = c.right;
+      }
+      if (pilot.pressed.shoot && this.loaded > 0) { world.shoot(this); this.loaded--; }
+    } else {
+      this.maxSpeed = this.def.maxSpeed;
+      this.turnMax = this.def.turnMax;
+      switch (this.state) {
+        case 'ready': this.aiReady(world); break;
+        case 'attacking': this.aiAttack(world); break;
+        case 'patrolling': this.aiPatrol(world); break;
+        case 'following': this.aiFollow(world); break;
+        case 'picking_up': this.aiPickup(world); break;
+      }
+    }
+    const m = GAME.roomMinWrap;
+    if (this.x < -m || this.x > GAME.arenaWidth + m || this.y < -m || this.y > GAME.arenaHeight + m) this.hp = -100;
+  }
+
+  /** Alarms (fire / patrol / carrier build / lifespan). */
+  alarms(/** @type {World} */ world) {
+    if (--this.fireTimer <= 0) {
+      this.fireTimer = this.def.fireRate;
+      if (this.loaded < this.def.maxLoaded) this.loaded++;
+      if (!this.pilotRef && this.ctl.shoot && this.loaded > 0) { world.shoot(this); this.loaded--; }
+    }
+    if (--this.patrolTimer <= 0) { this.patrolTimer = this.def.patrolRate; this.state = 'ready'; }
+    if (this.def.buildRate > 0 && --this.buildTimer <= 0) {
+      this.buildTimer = this.def.buildRate;
+      if (this.def.buildUnit) world.spawnShip(this.def.buildUnit, this.team, this.x, this.y, this);
+    }
+    if (--this.lifeTimer <= 0) {
+      if (!this.pilotRef && this.hp > 0) { this.explodeOnDeath = false; this.hp = -1000; }
+      else this.lifeTimer = Math.floor(this.def.lifespan / 3);
+    }
+  }
+
+  /** Step: apply_controls + set_move_ship, then GM motion. */
+  step() {
+    const d = this.def;
+    const c = this.ctl;
+    if (c.up) { this.speed += d.accel; this.direction = this.angle; }
+    if (c.down) { this.speed -= d.accel; this.direction = this.angle; }
+    if (c.left) { this.tSpeed += d.turnAccel; if (this.tSpeed > 0) this.tSpeed += this.tSpeed * 0.5; }
+    if (c.right) { this.tSpeed -= d.turnAccel; if (this.tSpeed < 0) this.tSpeed += this.tSpeed * 0.5; }
+
+    this.angle += this.tSpeed;
+    this.tSpeed *= GAME.turnDrag;
+    if (this.tSpeed > this.turnMax) this.tSpeed = this.turnMax;
+    if (this.tSpeed < -this.turnMax) this.tSpeed = -this.turnMax;
+    if (Math.abs(this.speed) < GAME.minSpeed) this.speed = 0; else this.speed *= GAME.drag;
+    if (this.speed > this.maxSpeed) this.speed = this.maxSpeed;
+    if (this.speed < -this.maxSpeed) this.speed = -this.maxSpeed;
+    this.angle = ((this.angle % 360) + 360) % 360;
+
+    this.x += ldx(this.speed, this.direction);
+    this.y += ldy(this.speed, this.direction);
+  }
+
+  endStep(/** @type {World} */ world) {
+    if (this.hp < this.def.hp && this.hp > 0) this.hp = Math.min(this.def.hp, this.hp + this.def.repairRate);
+    if (this.hp <= 0) world.killShip(this);
+  }
+
+  // ---------------- AI ----------------
+  captain(world) { return world.pilots.find((p) => p.team === this.team) || null; }
+
+  steerTo(tx, ty, threshold) {
+    const a = pdir(this.x, this.y, tx, ty);
+    const diff = compareAngles(this.angle, a);
+    if (diff > threshold) this.ctl.left = true;
+    else if (diff < -threshold) this.ctl.right = true;
+    return { diff, dist: pdist(this.x, this.y, tx, ty) };
+  }
+
+  aiReady(world) {
+    this.xPatrol = 0; this.yPatrol = 0;
+    const tar = world.findEnemy(this, this.def.targets, this.def.radarRange);
+    if (!tar) this.state = 'patrolling';
+    else { this.state = 'attacking'; this.tar = tar; }
+  }
+
+  aiAttack(world) {
+    const tar = this.tar;
+    if (tar && !tar.dead) {
+      const { diff, dist } = this.steerTo(tar.x, tar.y, this.def.turnAccel / 3);
+      if (Math.abs(diff) < 5) this.ctl.up = true;
+      if (dist < this.def.stopDistance) this.ctl.up = false;
+      this.ctl.down = dist < this.def.stopDistance / 2;
+      // legacy quirk kept: "diff < 10" is not abs(), so ships also fire when the target is off to one side
+      this.ctl.shoot = dist < this.def.stopDistance * 2 && diff < 10;
+      if (dist > this.def.radarRange || tar.hp <= 0 || tar.team === this.team) this.state = 'ready';
+    } else {
+      this.state = 'ready';
+    }
+    if (this.checkPickup(world) && !this.ctl.shoot) this.state = 'picking_up';
+  }
+
+  aiPatrol(world) {
+    if (this.xPatrol === 0 && this.yPatrol === 0) {
+      let origin = this.creator && !this.creator.dead ? this.creator : this;
+      if (origin.x >= GAME.arenaWidth || origin.x <= 0 || origin.y >= GAME.arenaHeight || origin.y <= 0) origin = this;
+      for (let i = 0; i < 5; i++) {
+        const a = world.rng.random(360);
+        const d = world.rng.random(this.def.patrolRange);
+        this.xPatrol = origin.x + ldx(d, a);
+        this.yPatrol = origin.y + ldy(d, a);
+        if (this.xPatrol > 0 && this.xPatrol < GAME.arenaWidth && this.yPatrol > 0 && this.yPatrol < GAME.arenaHeight) break;
+      }
+    }
+    const { diff, dist } = this.steerTo(this.xPatrol, this.yPatrol, this.def.turnAccel);
+    if (Math.abs(diff) < 5) this.ctl.up = true;
+    if (dist < this.def.stopDistance) { this.ctl.up = false; this.state = 'ready'; }
+    if (this.checkFollow(world)) this.state = 'following';
+    if (this.checkPickup(world)) this.state = 'picking_up';
+  }
+
+  aiFollow(world) {
+    const cap = this.captain(world);
+    if (!cap) { this.state = 'ready'; return; }
+    const { diff } = this.steerTo(cap.x, cap.y, this.def.turnAccel);
+    if (Math.abs(diff) < 5) this.ctl.up = true;
+    if (!this.checkFollow(world)) { this.ctl.up = false; this.state = 'ready'; }
+  }
+
+  aiPickup(world) {
+    const cap = this.captain(world);
+    if (!cap) { this.state = 'ready'; return; }
+    const { diff } = this.steerTo(cap.x, cap.y, this.def.turnAccel);
+    if (Math.abs(diff) < 5 && this.speed < this.def.maxSpeed) this.ctl.up = true;
+    if (!this.checkPickup(world)) { this.ctl.up = false; this.state = 'ready'; }
+  }
+
+  /** ai_check_follow: my captain is flying a ship fast nearby -> escort it */
+  checkFollow(world) {
+    const cap = this.captain(world);
+    return !!(cap && cap.ship && cap.ship !== this && pdist(cap.x, cap.y, this.x, this.y) < GAME.followOrderRange && cap.ship.speed > 1);
+  }
+
+  /** ai_check_pickup: my captain floats in space holding Up -> come and get him */
+  checkPickup(world) {
+    const cap = this.captain(world);
+    return !!(cap && !cap.ship && cap.ctl && cap.ctl.up && cap.state === 'in_space' && pdist(cap.x, cap.y, this.x, this.y) < GAME.pickupOrderRange);
+  }
+}

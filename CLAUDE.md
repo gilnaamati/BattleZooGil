@@ -1,0 +1,11 @@
+# Notes for Claude sessions
+
+- Browser rebuild of a 2015 GameMaker game. Original project: `legacy/Battlezoo186.gmx` (GML code is inside
+  `objects/*.object.gmx` event `<string>` blocks and `scripts/*.gml`; stats in `datafiles/bz_data.txt`).
+- No build step, no npm dependencies: plain ES modules + Canvas 2D. Keep it that way unless asked.
+- `src/sim/` must stay DOM-free and deterministic (use `world.rng`, never `Math.random`) — it will run on a
+  multiplayer server. Rendering/input/audio live in `src/client/`.
+- Before committing: `node tests/sim_scenarios.mjs` must pass; `npx tsc -p jsconfig.json` should be clean.
+- Design docs and decisions are in `docs/` (mirrored in the claude.ai "Battlezoo" project). Record deviations
+  from the original in `docs/08-port-notes.md`.
+- Decisions so far: players may board (and capture) enemy ships; one player per side (no shared teams).

@@ -1,0 +1,292 @@
+// @ts-check
+// Port of obj_man_2 (the bunny pilot) + player_controls / count_res / add_res / build_structure.
+import { GAME, BUILDINGS } from './data.js';
+import { ldx, ldy, pdir, pdist, compareAngles } from './gm.js';
+
+/** @typedef {import('./world.js').World} World */
+/** @typedef {import('./planets.js').Planet} Planet */
+/** @typedef {import('./ship.js').Ship} Ship */
+
+/**
+ * Raw per-tick input for one player. Booleans are "held". stick = analog direction (gamepad),
+ * only used when its magnitude > 0.5.
+ * @typedef {{up:boolean,down:boolean,left:boolean,right:boolean,jump:boolean,shoot:boolean,
+ *            sx:number, sy:number, menuUp?:boolean, menuDown?:boolean}} PlayerInput
+ */
+
+export const EMPTY_INPUT = Object.freeze({ up: false, down: false, left: false, right: false, jump: false, shoot: false, sx: 0, sy: 0 });
+
+export class Pilot {
+  /** @param {number} id @param {number} team */
+  constructor(id, team, x, y) {
+    this.id = id;
+    this.kind = 'pilot';
+    this.team = team;
+    this.x = x;
+    this.y = y;
+    this.hspeed = 0;
+    this.vspeed = 0;
+    this.direction = 0;
+    this.imageAngle = 0;
+    this.facing = 1; // image_xscale sign
+    this.state = 'in_space'; // on_planet | jumping | in_space | on_ship
+    /** @type {Planet|null} */
+    this.pusher = null;
+    this.pushFactor = 0;
+    this.xVec = 0; this.yVec = 0;
+    this.xSelf = 0; this.ySelf = 0;
+    this.selfMoving = false;
+    this.jumpAngle = 0;
+    this.jumpLegal = false;
+    this.spaceDownTime = 0;
+    /** @type {Ship|null} null = not on a ship (legacy: my_ship = self) */
+    this.ship = null;
+    this.selected = 1; // building menu 1..6
+    // economy
+    this.res = GAME.resStart;
+    this.resMax = GAME.resMaxStart;
+    this.resRate = GAME.resRate;
+    this.resSupply = 0;
+    this.resUsage = 0;
+    this.prodState = 0; // 0 full, 1 low, 2 none
+    this.prodFactor = 1;
+    this.planets = 0;
+    this.resTimer = 60;
+    // input
+    /** @type {PlayerInput} */
+    this.in = EMPTY_INPUT;
+    /** @type {PlayerInput} */
+    this.prev = EMPTY_INPUT;
+    this.pressed = { up: false, down: false, jump: false, shoot: false };
+    // animation bookkeeping for the renderer
+    this.anim = 'drop';
+    this.animFrame = 0;
+  }
+
+  get building() { return BUILDINGS[this.selected - 1]; }
+
+  /** Translate raw input (incl. analog stick) into the legacy up/down/left/right flags. */
+  readControls(world, /** @type {PlayerInput} */ raw) {
+    const c = { up: raw.up, down: raw.down, left: raw.left, right: raw.right, jump: raw.jump, shoot: raw.shoot,
+      menuUp: !!raw.menuUp, menuDown: !!raw.menuDown };
+    const mag = Math.hypot(raw.sx, raw.sy);
+    if (mag > 0.5 && !this.ship) {
+      const stickAngle = pdir(0, 0, raw.sx, raw.sy);
+      const p = this.state === 'on_planet' && this.pusher ? this.pusher : world.nearestPlanetSurface(this);
+      if (p) {
+        const fromPlanet = pdir(p.x, p.y, this.x, this.y);
+        const d = compareAngles(stickAngle, fromPlanet);
+        if (d > 5) c.right = true; else if (d < -5) c.left = true;
+      }
+      if (this.state !== 'on_planet' && raw.sy < -0.5) c.up = true; // stick up in space = grab a ship
+    }
+    return c;
+  }
+
+  /** Begin step: forces, input, jumping, building, boarding. */
+  beginStep(/** @type {World} */ world, /** @type {PlayerInput} */ raw) {
+    const prevRaw = this.in;
+    const c = this.readControls(world, raw);
+    const p = this.prevControls || { up: false, down: false, jump: false, shoot: false, menuUp: false, menuDown: false };
+    this.pressed = {
+      up: (c.up && !p.up) || (c.menuUp && !p.menuUp),
+      down: (c.down && !p.down) || (c.menuDown && !p.menuDown),
+      jump: c.jump && !p.jump,
+      shoot: c.shoot && !p.shoot,
+    };
+    this.prevControls = c;
+    this.ctl = c;
+    this.in = raw;
+    void prevRaw;
+
+    this.xVec = 0; this.yVec = 0;
+    this.pusher = null;
+    this.pushFactor = 0;
+    this.xSelf = 0; this.ySelf = 0;
+    this.selfMoving = false;
+
+    let xNew = 0, yNew = 0;
+    // calculate_pull: all planets in range
+    for (const pl of world.planets) {
+      const dist = Math.max(1, pdist(this.x, this.y, pl.x, pl.y));
+      if (dist < pl.range) {
+        const r = pl.mass / (dist * 10);
+        const dir = pdir(this.x, this.y, pl.x, pl.y);
+        xNew += ldx(r, dir); yNew += ldy(r, dir);
+      }
+    }
+    // calculate_pull_pilot: constant pull towards the nearest surface
+    const nearest = world.nearestPlanetSurface(this);
+    if (nearest) {
+      const r = (nearest.mass / nearest.range) * 4;
+      const dir = pdir(this.x, this.y, nearest.x, nearest.y);
+      xNew += ldx(r, dir); yNew += ldy(r, dir);
+    }
+    // calculate_push: inside an atmosphere the planet holds you
+    for (const pl of world.planets) {
+      let dist = pdist(this.x, this.y, pl.x, pl.y);
+      const s = dist - pl.size / 2;
+      if (s < pl.pushRange) {
+        const npf = Math.min(1, (pl.pushRange - s) / pl.pushRange);
+        this.pusher = pl;
+        dist = Math.max(2, dist);
+        const r = pl.mass / dist;
+        const dir = pdir(this.x, this.y, pl.x, pl.y);
+        xNew = ldx(r, dir); yNew = ldy(r, dir);
+        this.pushFactor = npf;
+      }
+    }
+    this.state = this.pusher ? 'on_planet' : 'in_space';
+    this.xVec = xNew; this.yVec = yNew;
+
+    if (c.right) { this.xSelf += GAME.playerMoveSpeed; this.selfMoving = true; }
+    if (c.left) { this.xSelf -= GAME.playerMoveSpeed; this.selfMoving = true; }
+    if (this.xSelf < 0) this.facing = -1; else if (this.xSelf > 0) this.facing = 1;
+
+    if (this.pressed.jump) {
+      if (this.ship) world.leaveShip(this);
+      let a = 0;
+      if (c.left) a += GAME.playerSpaceMoveSpeed;
+      if (c.right) a -= GAME.playerSpaceMoveSpeed;
+      if (this.state === 'on_planet') {
+        this.jumpAngle = this.imageAngle + 90 + a;
+        this.state = 'jumping';
+        this.jumpLegal = true;
+        world.emit({ type: 'sound', name: 'jump', x: this.x, y: this.y });
+      }
+    }
+
+    if (this.state === 'on_planet' && !this.ship) {
+      if (this.pressed.down && this.selected < BUILDINGS.length) this.selected++;
+      if (this.pressed.up && this.selected > 1) this.selected--;
+      if (this.pressed.shoot && this.canBuild(world)) world.buildStructure(this, this.building);
+    }
+
+    if (c.jump) {
+      if (this.jumpLegal && this.spaceDownTime < GAME.maxPressJumpTime) {
+        this.spaceDownTime++;
+        this.ySelf += GAME.ySelfPushAdd / (this.spaceDownTime * GAME.ySlowDownFactor) + GAME.ySlowDownAddition;
+        this.pushFactor *= GAME.yPushFactor;
+        this.selfMoving = true;
+        this.state = 'jumping';
+      }
+    } else {
+      this.jumpLegal = false;
+      this.spaceDownTime = 0;
+    }
+
+    // grab a nearby ship: in space, Up held, jump not held
+    if (!this.ship && !c.jump && this.state === 'in_space' && c.up) {
+      const s = world.nearestShip(this.x, this.y, GAME.shipPickupRadius);
+      if (s && s.hp > 0 && !s.pilotRef) world.boardShip(this, s);
+    }
+  }
+
+  /** Slot on the current planet where a building would go. */
+  buildSlot() {
+    const p = this.pusher;
+    if (!p) return null;
+    const a = pdir(p.x, p.y, this.x, this.y);
+    const ang = Math.round(a / p.buildingArc) * p.buildingArc;
+    return { planet: p, angle: ang, x: p.x + ldx(p.size / 2, ang), y: p.y + ldy(p.size / 2, ang) };
+  }
+
+  /** dig_legal_check */
+  canBuild(world) {
+    if (this.state !== 'on_planet' || !this.pusher || this.ship) return false;
+    if (this.res < this.building.cost) return false;
+    for (const s of world.structures) {
+      if (pdist(this.x, this.y, s.x, s.y) <= GAME.structureRadius) return false;
+    }
+    return true;
+  }
+
+  /** Step: integrate velocity, stick to the surface, ride ships. */
+  step(/** @type {World} */ world) {
+    const xr = ldx(this.xSelf, this.imageAngle) + ldx(this.ySelf, this.jumpAngle);
+    const yr = ldy(this.xSelf, this.imageAngle) + ldy(this.ySelf, this.jumpAngle);
+    this.hspeed = (this.hspeed + this.xVec) * GAME.drag;
+    this.vspeed = (this.vspeed + this.yVec) * GAME.drag;
+    if (this.hspeed !== 0 || this.vspeed !== 0) this.direction = pdir(0, 0, this.hspeed, this.vspeed);
+    this.imageAngle = this.direction + 90;
+    this.hspeed -= this.hspeed * this.pushFactor;
+    this.vspeed -= this.vspeed * this.pushFactor;
+
+    const pl = this.pusher;
+    if (!pl) {
+      this.x += xr; this.y += yr;
+    } else if (pdist(pl.x, pl.y, this.x, this.y) - pl.size / 2 < 2) {
+      const a = pdir(pl.x, pl.y, this.x, this.y);
+      this.x = pl.x + ldx(pl.size / 2, a) + xr;
+      this.y = pl.y + ldy(pl.size / 2, a) + yr;
+    }
+
+    if (this.ship) {
+      if (this.ship.dead) { this.ship = null; }
+      else {
+        this.state = 'on_ship';
+        this.x = this.ship.x; this.y = this.ship.y;
+        this.hspeed = 0; this.vspeed = 0;
+        this.imageAngle = this.ship.angle + 90;
+      }
+    }
+    // GM built-in motion
+    this.x += this.hspeed;
+    this.y += this.vspeed;
+
+    // keep pilots inside a generous play area (legacy used move_wrap, which teleported them)
+    const m = 400;
+    if (this.x < -m) { this.x = -m; this.hspeed = Math.abs(this.hspeed); }
+    if (this.x > GAME.arenaWidth + m) { this.x = GAME.arenaWidth + m; this.hspeed = -Math.abs(this.hspeed); }
+    if (this.y < -m) { this.y = -m; this.vspeed = Math.abs(this.vspeed); }
+    if (this.y > GAME.arenaHeight + m) { this.y = GAME.arenaHeight + m; this.vspeed = -Math.abs(this.vspeed); }
+
+    // animation state (determine_animation_pilot)
+    const prevAnim = this.anim;
+    if (this.state === 'on_planet') this.anim = this.selfMoving ? 'run' : 'stand';
+    else if (this.state === 'jumping') this.anim = 'jump';
+    else if (this.state === 'in_space') this.anim = 'drop';
+    if (prevAnim !== this.anim && (this.anim === 'jump' || this.anim === 'drop')) this.animFrame = 0;
+    this.animFrame += 0.5;
+  }
+
+  /** Alarm 0 every second: add_res */
+  addRes() {
+    if (this.resMax < GAME.resMaxStart) this.resMax = GAME.resMaxStart;
+    if (this.resMax >= GAME.resMaxMax) this.resMax = GAME.resMaxMax; else this.resMax += GAME.resMaxRate;
+    if (this.res <= this.resMax) this.res += this.resRate;
+    if (this.res >= this.resMax) this.res = Math.round(this.resMax);
+  }
+
+  /** End step: count_res (income, upkeep, production state), ship repair, planet count. */
+  endStep(/** @type {World} */ world) {
+    if (--this.resTimer <= 0) { this.resTimer = 60; this.addRes(); }
+
+    this.planets = world.planets.filter((p) => p.team === this.team).length;
+    this.resUsage = 0;
+    this.resSupply = 0;
+    let rate = GAME.resRate;
+    const mine = world.structures.filter((s) => s.team === this.team);
+    // production state first (legacy computed it inside the loop, same result)
+    if (true) {
+      let supply = 0, usage = 0;
+      for (const s of mine) { if (s.def.name === 'generator') supply += s.def.supply; else usage += s.def.supply; }
+      this.resSupply = supply; this.resUsage = usage;
+      if (mine.length) {
+        if (supply + usage / 2 < 0) { this.prodState = 2; this.prodFactor = 2; }
+        else if (supply + usage < 0) { this.prodState = 1; this.prodFactor = 2; }
+        else { this.prodState = 0; this.prodFactor = 1; }
+      }
+    }
+    for (const s of mine) {
+      s.active = this.prodState !== 2;
+      s.prodFactor = this.prodFactor;
+      if (s.def.name === 'generator') rate += s.def.supply;
+      else if (s.active) rate += s.def.supply / this.prodFactor;
+    }
+    this.resRate = rate;
+    if (this.res < 0) this.res = 0;
+
+    if (this.ship) this.ship.hp = Math.min(this.ship.def.hp, this.ship.hp + this.ship.def.repairRate * 3);
+  }
+}

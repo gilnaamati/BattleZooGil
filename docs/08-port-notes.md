@@ -1,0 +1,42 @@
+# 08 — Port notes (GameMaker → web)
+
+What was ported faithfully, and where the web version deliberately differs.
+
+## Faithful
+- All stats from `bz_data.txt` and the config macros (`src/sim/data.js`).
+- Pilot physics: planet gravity (`mass/(dist*10)` within 1000 px), constant pull to the nearest surface,
+  10 px "atmosphere" that holds you, variable-height jump (up to 40 frames of decaying push), lateral steering
+  in space.
+- Economy: +1/s base, generators +3, factory upkeep, max reserves growing 0.4/s to 400, production states
+  (full / low = half speed / none = factories stop).
+- Ship AI state machine (ready → patrolling / attacking, following, picking up) including the odd
+  `compare_angles` maths that the AI thresholds depend on, and the quirk that ships fire when `diff < 10`
+  (not `abs`).
+- Octo carriers launch an octo fighter every 30 frames; ships expire after their lifespan.
+- Ownership by buildings, contested planets, 11-planet win with a 10 s countdown.
+- Split screen 2 × 960×1080 with the original dashboard art, minimap, selection circle and production sign.
+
+## Deliberate changes
+| Area | Legacy | Web | Why |
+|---|---|---|---|
+| Boarding enemy ships | allowed; the ship switched team on the first shot | ship is **captured immediately** on boarding | decided with Gil: boarding enemies is a feature; immediate capture is clearer |
+| Missile explosions | hurt everything in range, own side included | only enemies | team was set but unused; looked unintended |
+| Bullet hits | could damage a friendly that happened to overlap | damage nearest enemy | bug |
+| Ship destroyed while piloted | ejected *both* pilots | ejects only its pilot | bug |
+| Production sign | showed "FULL" when production was stopped | correct states | bug |
+| Pilot leaving the map | wrapped around (move_wrap) | soft wall 400 px outside the arena | wrapping was disorienting |
+| Planet generation | could loop forever | relaxes spacing after 2000 attempts | robustness |
+| Countdown | checked any player | checks the player who started it | needed for >2 players |
+| Sound | sound player was disabled | sounds on, volume by distance to nearest pilot | |
+| Keyboard | P1 shoot `1` jump `` ` `` · P2 shoot L jump K | same keys plus alternates (F/Space, Enter/Right Shift) | comfort |
+| Gamepad | right stick only, LB jump, X shoot | either stick, A/LB jump, X/RB/RT shoot, d-pad menu, Y grab | |
+| Short key taps | could be missed | taps between frames are latched | |
+| Visuals | — | faint ownership ring around planets, ring around piloted ships, "P1/P2" labels | readability |
+
+## Dropped (for now)
+Replays, AI opponent / autobuilder, load-map, spectator mode (F1), stats graphs, ship "talk dirty" bubbles.
+
+## Known gaps / ideas
+- Bitmap fonts from the original (DD_*, FH_M) are replaced with a monospace font.
+- No touch controls (iPad needs a keyboard or Bluetooth gamepad).
+- Balance untouched — expect the original's quirks (e.g. octo carriers are very strong).

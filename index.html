@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>Battlezoo</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+    body { display: flex; align-items: center; justify-content: center; }
+    canvas { display: block; image-rendering: auto; }
+    #fs { position: fixed; right: 8px; bottom: 8px; opacity: .35; background: #222; color: #fff;
+          border: 1px solid #555; border-radius: 6px; font: 12px sans-serif; padding: 4px 8px; cursor: pointer; }
+    #fs:hover { opacity: 1; }
+  </style>
+</head>
+<body>
+  <canvas id="game" width="1920" height="1080"></canvas>
+  <button id="fs" title="Fullscreen">⛶</button>
+  <script type="module" src="src/client/main.js"></script>
+</body>
+</html>

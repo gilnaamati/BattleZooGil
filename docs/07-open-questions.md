@@ -1,0 +1,14 @@
+# 07 — Open questions
+
+## Answered (29 Nov 2026)
+- **Board teammates'/enemy ships?** Yes — players can board enemy ships (boarding captures it).
+- **Teams with more than one player?** No — ignore; online will be free-for-all, one player per side.
+- **Priority:** make the game playable in the browser first (done: couch 2-player).
+
+## Still open
+1. Faithful look (current) or modernise visuals later?
+2. Shorter matches for online (target 10–15 min)?
+3. Keep ship lifespans? Bring back the "talk dirty" speech bubbles?
+4. Touch controls on iPad, or keyboard/gamepad only?
+5. Public game (accounts, matchmaking) or friends-only via room links?
+6. Balance changes after playtesting (octo carriers, generator economy)?
