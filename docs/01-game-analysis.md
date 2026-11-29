@@ -18,10 +18,10 @@ States: `on_planet`, `jumping`, `in_space`, `on_ship`.
 - **Jump:** launches perpendicular to the surface, steerable with left/right. Holding jump keeps
   thrusting for up to 40 frames with decaying force — a variable-height jump into space.
 - **In space:** drifts under planet gravity until landing on another planet.
-- **Boarding ships:** in space, holding Up near (80 px) one of your AI ships takes control of it.
-  You then fly it (thrust/turn/shoot). Jump leaves the ship, which goes back to AI.
-- **Commanding:** while flying a ship, holding Down broadcasts a "follow" order — nearby friendly
-  ships form up on you. Landing on a planet broadcasts "free" (they go back to patrolling).
+- **Boarding ships:** in space, holding Up near (80 px) any ship takes control of it (enemy ships are
+  captured). You then fly it (thrust/turn/shoot). Jump leaves the ship, which goes back to AI.
+- **Escort / pickup (automatic):** your ships within 500 px escort you while you fly fast, and fly to you
+  when you float in space holding Up. (The legacy "Down = follow" order was wired to nothing.)
 
 ## Economy
 - Resource `res_current` regenerates every second; cap `res_max` grows from 100 → 400 over time.

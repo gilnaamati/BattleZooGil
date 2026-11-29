@@ -43,7 +43,7 @@ x, y, size, max_building slots, building_arc (360/slots), team (0 neutral, 1, 2,
 
 ## Game config (bean: `GameConfig`)
 planet_amount 16, planets_per_side 8, win_number 11, arena 6000×2000, res_start 100, res_max_start 100,
-res_max_max 400, res_max_rate 0.6/s, res_rate 1/s, drag 0.99, hit_test_interval 3, planets_min_space 300.
+res_max_max 400, res_max_rate 0.4/s (code uses the macro, not the data file's 0.6), res_rate 1/s, drag 0.99, hit_test_interval 3, planets_min_space 300.
 
 ## Assets inventory
 - 831 PNG frames, mostly the bunny pilot (4 anims × 2 colours, ~360 frames each colour — very heavy,
