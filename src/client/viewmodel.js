@@ -1,0 +1,37 @@
+// @ts-check
+// The renderer draws a "view model": plain objects with only what's needed on screen.
+// Local (couch) games build it straight from the World; online games build it from snapshots.
+
+/**
+ * @typedef {{x:number,y:number,size:number,frame:number,angle:number,team:number}} VPlanet
+ * @typedef {{team:number,name?:string,x:number,y:number,imageAngle:number,facing:number,anim:string,animFrame:number,
+ *   state:string,onShip:boolean,res:number,resMax:number,resRate:number,resSupply:number,resUsage:number,
+ *   prodState:number,planets:number,selected:number,ghost:{x:number,y:number,angle:number}|null,
+ *   ship?:{name:string,hp:number}|null}} VPilot
+ * @typedef {{id:number,def:any,team:number,x:number,y:number,angle:number,hp:number,pilotTeam:number,loaded:number}} VShip
+ * @typedef {{def:any,team:number,x:number,y:number,angle:number,hp:number,active:boolean,gunDir:number}} VStructure
+ * @typedef {{def:any,team:number,x:number,y:number,direction:number,wiggle:number}} VProjectile
+ * @typedef {{W:number,H:number,players:number,winNumber:number,planets:VPlanet[],pilots:VPilot[],ships:VShip[],
+ *   structures:VStructure[],projectiles:VProjectile[],minimap:{x:number,y:number,team:number}[],
+ *   countdown:{team:number,count:number}|null, names?:Record<number,string>}} ViewModel
+ */
+
+/** @param {import('../sim/world.js').World} w @returns {ViewModel} */
+export function fromWorld(w) {
+  return {
+    W: w.W, H: w.H, players: w.players, winNumber: w.winNumber,
+    planets: w.planets,
+    pilots: w.pilots.map((p) => ({
+      team: p.team, x: p.x, y: p.y, imageAngle: p.imageAngle, facing: p.facing, anim: p.anim, animFrame: p.animFrame,
+      state: p.state, onShip: !!p.ship, res: p.res, resMax: p.resMax, resRate: p.resRate, resSupply: p.resSupply,
+      resUsage: p.resUsage, prodState: p.prodState, planets: p.planets, selected: p.selected, ghost: w.ghostFor(p),
+      ship: p.ship ? { name: p.ship.def.name, hp: p.ship.hp } : null,
+    })),
+    ships: w.ships.map((s) => ({ id: s.id, def: s.def, team: s.team, x: s.x, y: s.y, angle: s.angle, hp: s.hp,
+      pilotTeam: s.pilotRef ? s.pilotRef.team : 0, loaded: s.loaded })),
+    structures: w.structures,
+    projectiles: w.projectiles,
+    minimap: w.ships,
+    countdown: w.countdown ? { team: w.countdown.team, count: w.countdown.count } : null,
+  };
+}

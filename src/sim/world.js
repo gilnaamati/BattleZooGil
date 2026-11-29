@@ -3,7 +3,7 @@
 // Event order mirrors GameMaker: begin step -> alarms -> step -> motion -> end step.
 import { GAME, BULLETS } from './data.js';
 import { Rng, pdist, ldx, ldy } from './gm.js';
-import { createPlanets } from './planets.js';
+import { createMap } from './planets.js';
 import { Pilot, EMPTY_INPUT } from './pilot.js';
 import { Ship } from './ship.js';
 import { Structure } from './structure.js';
@@ -21,7 +21,13 @@ export class World {
     this.frame = 0;
     /** @type {SimEvent[]} events produced during the last step (sounds, explosions, messages) */
     this.events = [];
-    this.planets = createPlanets(this.rng, () => this._id++);
+    const players = Math.max(1, Math.min(GAME.maxPlayers, opts.players ?? 2));
+    this.players = players;
+    const map = createMap(this.rng, () => this._id++, players);
+    this.planets = map.planets;
+    this.W = map.W;
+    this.H = map.H;
+    this.winNumber = map.winNumber;
     /** @type {Pilot[]} */
     this.pilots = [];
     /** @type {Ship[]} */
@@ -36,15 +42,23 @@ export class World {
     this.countdown = null;
     /** @type {number} 0 = still playing */
     this.winner = 0;
-    this.stats = { 1: { shipsBuilt: 0, shipsLost: 0, buildingsBuilt: 0, buildingsLost: 0 }, 2: { shipsBuilt: 0, shipsLost: 0, buildingsBuilt: 0, buildingsLost: 0 } };
-
-    const players = opts.players ?? 2;
-    const W = GAME.arenaWidth, H = GAME.arenaHeight;
-    this.pilots.push(new Pilot(this._id++, 1, W * 0.4, H / 2));
-    if (players > 1) this.pilots.push(new Pilot(this._id++, 2, W * 0.6, H / 2));
+    /** @type {Record<number, {shipsBuilt:number, shipsLost:number, buildingsBuilt:number, buildingsLost:number}>} */
+    this.stats = {};
+    for (let t = 1; t <= players; t++) {
+      this.stats[t] = { shipsBuilt: 0, shipsLost: 0, buildingsBuilt: 0, buildingsLost: 0 };
+      const sp = map.spawns[t - 1];
+      this.pilots.push(new Pilot(this._id++, t, sp.x, sp.y));
+    }
   }
 
   nextId() { return this._id++; }
+
+  /** Where the pilot would build right now (for the ghost preview), or null. */
+  ghostFor(p) {
+    if (p.state !== 'on_planet' || !p.canBuild(this)) return null;
+    const s = p.buildSlot();
+    return s ? { x: s.x, y: s.y, angle: s.angle, sprite: p.building.sprite } : null;
+  }
 
   /** @param {SimEvent} e */
   emit(e) { this.events.push(e); }
@@ -145,7 +159,7 @@ export class World {
   spawnShip(type, team, x, y, creator, sound = false) {
     const s = new Ship(this.nextId(), type, team, x, y, creator);
     this.ships.push(s);
-    this.stats[team] && this.stats[team].shipsBuilt++;
+    if (this.stats[team]) this.stats[team].shipsBuilt++;
     if (sound && s.def.sound) this.emit({ type: 'sound', name: s.def.sound, x, y });
     return s;
   }
@@ -198,7 +212,7 @@ export class World {
     if (s.dead) return;
     s.dead = true;
     if (s.pilotRef) { const p = s.pilotRef; this.leaveShip(p); }
-    this.stats[s.team] && this.stats[s.team].shipsLost++;
+    if (this.stats[s.team]) this.stats[s.team].shipsLost++;
     if (s.explodeOnDeath) {
       this.emit({ type: 'explosion', x: s.x, y: s.y, size: s.def.explosionSize, life: s.def.explosionTime });
       this.emit({ type: 'sound', name: 'explode' + (1 + Math.floor(this.rng.random(3))), x: s.x, y: s.y });
@@ -216,23 +230,23 @@ export class World {
 
   updatePlanetOwnership() {
     for (const p of this.planets) {
-      let t1 = false, t2 = false;
+      let team = 0;
       for (const s of this.structures) {
         if (s.planet !== p || s.dead) continue;
-        if (s.team === 1) t1 = true; else if (s.team === 2) t2 = true;
+        if (team === 0) team = s.team;
+        else if (team !== s.team) { team = -1; break; } // contested
       }
-      const team = t1 && t2 ? 3 : t1 ? 1 : t2 ? 2 : 0;
       if (team !== p.team) {
         const old = p.team;
         p.team = team;
-        if (team === 1 || team === 2) this.emit({ type: 'message', team, text: 'PLANET CONQUERED', color: 'green' });
-        if (old === 1 || old === 2) if (team !== old) this.emit({ type: 'message', team: old, text: 'PLANET LOST', color: 'red' });
+        if (team > 0) this.emit({ type: 'message', team, text: 'PLANET CONQUERED', color: 'green' });
+        if (old > 0) this.emit({ type: 'message', team: old, text: 'PLANET LOST', color: 'red' });
       }
     }
   }
 
   updateCountdown() {
-    const win = GAME.winNumber;
+    const win = this.winNumber;
     const leader = this.pilots.find((p) => p.planets >= win);
     if (!this.countdown) {
       if (leader) this.countdown = { team: leader.team, count: GAME.winCountdownSeconds, timer: 60 };

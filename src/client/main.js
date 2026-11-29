@@ -1,16 +1,20 @@
 // @ts-check
-// Bootstrap, scenes (title / game / pause / win) and the fixed 60 Hz game loop.
+// Bootstrap, scenes and the fixed 60 Hz loop.
+// Scenes: title → couch (local split screen) | online (lobby overlay) → onlineGame.
 import { World } from '../sim/world.js';
 import { GAME } from '../sim/data.js';
 import { loadAssets, drawSprite } from './assets.js';
-import { initInput, readPlayer, keyPressed, clearPressed, gamepads, padPressedAny, latchPads, endTick } from './input.js';
-import { render, addEffects, addMessages, stepEffects, drawText, W, H, COLORS } from './render.js';
+import { initInput, readPlayer, readAny, keyPressed, clearPressed, gamepads, padPressedAny, latchPads, endTick, typing } from './input.js';
+import { renderCouch, renderOnline, addEffects, addMessages, stepEffects, clearEffects, text as drawText, W, H, COLORS, TEAM_NAMES } from './render.js';
+import { fromWorld } from './viewmodel.js';
 import { unlockAudio, play, toggleMute } from './audio.js';
+import { NetClient, defaultServerUrl, normalizeServer } from './net.js';
 
 const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('game'));
 const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
 canvas.width = W;
 canvas.height = H;
+const $ = (id) => /** @type {any} */ (document.getElementById(id));
 
 function fit() {
   const s = Math.min(innerWidth / W, innerHeight / H);
@@ -20,59 +24,185 @@ function fit() {
 addEventListener('resize', fit);
 fit();
 
-/** @type {'loading'|'title'|'game'|'pause'|'win'} */
+/** @type {'loading'|'title'|'couch'|'pause'|'win'|'online'|'onlineGame'} */
 let scene = 'loading';
 /** @type {World|null} */
 let world = null;
 let loadProgress = 0;
 let muted = false;
-
+let menuIndex = 0;
+let onlineMenu = false; // Esc menu during an online match
+let endShownAt = 0;
+const net = new NetClient();
 const START = [9, 0]; // Start, A
 
-function newGame() {
-  world = new World({ seed: (Math.random() * 2 ** 32) >>> 0 });
-  scene = 'game';
+// ---------------- couch ----------------
+function newCouchGame() {
+  world = new World({ seed: (Math.random() * 2 ** 32) >>> 0, players: 2 });
+  clearEffects();
+  scene = 'couch';
   clearPressed();
 }
 
-function playSounds(events) {
-  if (!world) return;
+/** @param {any[]} events @param {{x:number,y:number}[]} listeners */
+function playSounds(events, listeners) {
   for (const e of events) {
     if (e.type !== 'sound') continue;
     let d = Infinity;
-    for (const p of world.pilots) d = Math.min(d, Math.hypot(p.x - e.x, p.y - e.y));
-    const vol = ((GAME.maxSoundDist - d) / GAME.maxSoundDist) * (e.vol ?? 1);
-    play(e.name, vol);
+    for (const p of listeners) d = Math.min(d, Math.hypot(p.x - e.x, p.y - e.y));
+    play(e.name, ((GAME.maxSoundDist - d) / GAME.maxSoundDist) * (e.vol ?? 1));
   }
 }
 
+// ---------------- online overlay (DOM) ----------------
+const params = new URLSearchParams(location.search);
+function showOnline() {
+  scene = 'online';
+  $('online').classList.add('show');
+  $('in-name').value = net.name || '';
+  $('in-server').value = defaultServerUrl();
+  $('server-box').classList.toggle('hidden', !!defaultServerUrl() && !params.get('server'));
+  if (params.get('room')) $('in-code').value = params.get('room');
+  refreshOnlineUi();
+}
+function hideOnline() { $('online').classList.remove('show'); }
+
+function ensureConnected(then) {
+  const name = ($('in-name').value || '').trim() || 'Bunny';
+  const url = normalizeServer($('in-server').value || defaultServerUrl());
+  if (!url) {
+    $('server-box').classList.remove('hidden');
+    $('err').textContent = 'Enter the address of a Battlezoo server (see README → Online play).';
+    return;
+  }
+  if (location.protocol === 'https:' && url.startsWith('ws://') && !/localhost|127\.0\.0\.1/.test(url)) {
+    $('err').textContent = 'This page is https, so the server must be wss:// (TLS).';
+    return;
+  }
+  localStorage.setItem('bz.server', url);
+  if (net.status === 'online' && net.url === url) { then(); return; }
+  net.connect(url, name);
+  const wait = setInterval(() => {
+    if (net.status === 'online' && net.id) { clearInterval(wait); then(); }
+    else if (net.status === 'error') clearInterval(wait);
+  }, 50);
+}
+
+$('btn-create').onclick = () => { unlockAudio(); ensureConnected(() => net.send({ t: 'create' })); };
+$('btn-join').onclick = () => {
+  unlockAudio();
+  const code = ($('in-code').value || '').trim().toUpperCase();
+  if (code.length !== 4) { $('err').textContent = 'Room codes have 4 letters.'; return; }
+  ensureConnected(() => net.send({ t: 'join', code }));
+};
+$('in-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btn-join').click(); });
+$('btn-back').onclick = () => { net.disconnect(); hideOnline(); scene = 'title'; };
+$('btn-server').onclick = () => $('server-box').classList.toggle('hidden');
+$('btn-start').onclick = () => net.send({ t: 'start' });
+$('btn-leave').onclick = () => { net.send({ t: 'leave' }); };
+$('btn-copy').onclick = async () => {
+  const u = new URL(location.href);
+  u.search = '';
+  u.searchParams.set('room', net.room?.code || '');
+  if (location.hostname.endsWith('github.io')) u.searchParams.set('server', net.url);
+  try { await navigator.clipboard.writeText(u.toString()); $('btn-copy').textContent = 'link copied!'; }
+  catch { prompt('Invite link:', u.toString()); }
+  setTimeout(() => { $('btn-copy').textContent = 'copy invite link'; }, 2000);
+};
+
+function refreshOnlineUi() {
+  const inRoom = !!net.room;
+  $('card-connect').classList.toggle('hidden', inRoom);
+  $('card-lobby').classList.toggle('hidden', !inRoom);
+  $('err').textContent = net.status === 'error' ? net.error : net.status === 'connecting' ? 'Connecting…' : net.error || '';
+  $('err2').textContent = net.status === 'connecting' ? 'Reconnecting…' : net.error || '';
+  if (!inRoom) return;
+  const r = net.room;
+  $('room-code').textContent = r.code;
+  $('players').innerHTML = '';
+  r.players.forEach((p, i) => {
+    const li = document.createElement('li');
+    const dot = document.createElement('span');
+    dot.className = 'dot';
+    dot.style.background = COLORS[p.team || i + 1];
+    li.append(dot, `${p.name}${p.id === r.host ? '  ★ host' : ''}${p.id === net.id ? '  (you)' : ''}${p.on ? '' : '  (away)'}`);
+    $('players').append(li);
+  });
+  const isHost = r.host === net.id;
+  $('btn-start').disabled = !isHost || r.state !== 'lobby';
+  $('lobby-note').textContent = r.state === 'playing' ? 'Match in progress…'
+    : isHost ? (r.players.length < 2 ? 'Waiting for players — you can also start alone to practise.' : `${r.players.length} players ready. Start when everyone is in.`)
+    : 'Waiting for the host to start…';
+}
+
+net.onChange = () => {
+  if (net.playing && scene !== 'onlineGame') {
+    scene = 'onlineGame';
+    onlineMenu = false;
+    hideOnline();
+    clearEffects();
+    clearPressed();
+  }
+  if (net.end && !endShownAt) endShownAt = performance.now();
+  if (scene === 'online') refreshOnlineUi();
+  if (scene === 'onlineGame' && !net.playing && !net.end) { scene = 'online'; $('online').classList.add('show'); refreshOnlineUi(); }
+};
+
+// ---------------- update (60 Hz) ----------------
 function update() {
   const confirm = keyPressed('Enter') || keyPressed('Space') || padPressedAny(START);
-  if (keyPressed('KeyM')) muted = toggleMute();
+  if (!typing() && keyPressed('KeyM')) muted = toggleMute();
+
   if (scene === 'title') {
-    if (confirm) { unlockAudio(); newGame(); }
-  } else if (scene === 'game' && world) {
-    if (keyPressed('Escape') || keyPressed('KeyP') || padPressedAny([9])) { scene = 'pause'; }
+    if (keyPressed('ArrowUp') || keyPressed('KeyW') || padPressedAny([12])) menuIndex = 0;
+    if (keyPressed('ArrowDown') || keyPressed('KeyS') || padPressedAny([13])) menuIndex = 1;
+    if (keyPressed('Digit1')) { menuIndex = 0; unlockAudio(); newCouchGame(); }
+    else if (keyPressed('Digit2')) { menuIndex = 1; showOnline(); }
+    else if (confirm) { unlockAudio(); if (menuIndex === 0) newCouchGame(); else showOnline(); }
+  } else if (scene === 'couch' && world) {
+    if (keyPressed('Escape') || keyPressed('KeyP') || padPressedAny([9])) scene = 'pause';
     else {
       world.step([readPlayer(0), readPlayer(1)]);
       endTick();
       addEffects(world.events);
       addMessages(world.events);
-      playSounds(world.events);
+      playSounds(world.events, world.pilots);
       stepEffects();
       if (world.winner) scene = 'win';
     }
   } else if (scene === 'pause') {
-    if (keyPressed('Escape') || keyPressed('KeyP') || padPressedAny([9, 0])) scene = 'game';
-    else if (keyPressed('KeyR') || padPressedAny([3])) newGame();
+    if (keyPressed('Escape') || keyPressed('KeyP') || padPressedAny([9, 0])) scene = 'couch';
+    else if (keyPressed('KeyR') || padPressedAny([3])) newCouchGame();
     else if (keyPressed('KeyQ') || padPressedAny([1])) scene = 'title';
   } else if (scene === 'win') {
-    if (confirm) newGame();
+    if (confirm) newCouchGame();
     else if (keyPressed('Escape')) scene = 'title';
+  } else if (scene === 'onlineGame') {
+    if (keyPressed('Escape') || padPressedAny([9])) onlineMenu = !onlineMenu;
+    if (onlineMenu && (keyPressed('KeyQ') || padPressedAny([1]))) {
+      net.send({ t: 'leave' });
+      onlineMenu = false;
+      net.init = null;
+      scene = 'online';
+      $('online').classList.add('show');
+      refreshOnlineUi();
+    }
+    net.sendInput(onlineMenu ? { up: false, down: false, left: false, right: false, jump: false, shoot: false, sx: 0, sy: 0 } : readAny());
+    endTick();
+    stepEffects();
+    if (net.end && (confirm || performance.now() - endShownAt > 8000)) {
+      net.end = null; endShownAt = 0; net.init = null;
+      scene = 'online';
+      $('online').classList.add('show');
+      refreshOnlineUi();
+    }
+  } else {
+    endTick();
   }
   latchPads();
 }
 
+// ---------------- draw ----------------
 function drawBackdrop() {
   ctx.fillStyle = 'rgb(11,1,27)';
   ctx.fillRect(0, 0, W, H);
@@ -83,26 +213,38 @@ function drawBackdrop() {
   }
 }
 
+const menuItems = [
+  { label: 'COUCH  ·  2 players, one screen', y: 600 },
+  { label: 'ONLINE  ·  2–8 players', y: 680 },
+];
+
 function drawTitle() {
   drawBackdrop();
   drawSprite(ctx, 'spr_planet_purple2', 0, 960, 330, 1.2, 1.2, (performance.now() / 80) % 360);
   drawSprite(ctx, 'spr_octo', 0, 640, 300, 2, 2, 10);
   drawSprite(ctx, 'spr_octo', 1, 1280, 300, -2, 2, -10);
   drawText(ctx, 'BATTLEZOO', 960, 120, 110, '#fff', 'center', 'middle');
-  drawText(ctx, 'couch head-to-head — conquer 11 of 16 planets and hold them for 10 seconds', 960, 520, 24, '#bbb', 'center', 'middle');
-
-  const col = (x, team, lines) => {
-    drawText(ctx, team === 1 ? 'PLAYER 1  (blue)' : 'PLAYER 2  (red)', x, 590, 30, COLORS[team], 'center', 'top');
-    lines.forEach((l, i) => drawText(ctx, l, x, 640 + i * 34, 22, '#ddd', 'center', 'top'));
-  };
-  col(480, 1, ['A / D  walk · steer', 'W / S  build menu · thrust', 'Space or `  jump (hold = higher)', 'F or 1  build · shoot', 'W in space  grab a ship']);
-  col(1440, 2, ['← / →  walk · steer', '↑ / ↓  build menu · thrust', 'K or Right Shift  jump', 'L or Enter  build · shoot', '↑ in space  grab a ship']);
-  drawText(ctx, 'Gamepad: stick move/steer · A/LB jump · X/RB build/shoot · d-pad menu · Y grab ship · Start pause', 960, 840, 20, '#9cf', 'center', 'top');
+  drawText(ctx, 'conquer the planets — hold the majority for 10 seconds to win', 960, 520, 24, '#bbb', 'center', 'middle');
+  menuItems.forEach((m, i) => {
+    const sel = i === menuIndex;
+    if (sel) { ctx.fillStyle = 'rgba(80,110,255,0.25)'; ctx.fillRect(560, m.y - 32, 800, 64); }
+    drawText(ctx, (sel ? '▶ ' : '  ') + m.label, 960, m.y, 38, sel ? '#fff' : '#889', 'center', 'middle');
+  });
+  drawText(ctx, 'P1: WASD · Space jump · F build/shoot      P2: arrows · K jump · L build/shoot', 960, 800, 22, '#ccc', 'center', 'middle');
+  drawText(ctx, 'Gamepad: stick move/steer · A jump · X build/shoot · d-pad menu · Y grab ship', 960, 840, 20, '#9cf', 'center', 'middle');
+  drawText(ctx, 'Build a power generator first · hold W/↑ in space to grab any ship (enemy ships get captured)', 960, 880, 20, '#9a9', 'center', 'middle');
   const pads = gamepads().length;
-  drawText(ctx, `${pads} gamepad${pads === 1 ? '' : 's'} connected`, 960, 875, 18, '#888', 'center', 'top');
-  if (Math.floor(performance.now() / 500) % 2) drawText(ctx, 'PRESS ENTER / START TO PLAY', 960, 960, 40, '#fff', 'center', 'middle');
-  drawText(ctx, 'Esc pause · M mute', 960, 1030, 16, '#777', 'center', 'middle');
+  drawText(ctx, `${pads} gamepad${pads === 1 ? '' : 's'} connected · Esc pause · M mute`, 960, 1030, 16, '#777', 'center', 'middle');
 }
+
+canvas.addEventListener('pointerdown', (e) => {
+  unlockAudio();
+  if (scene !== 'title') return;
+  const r = canvas.getBoundingClientRect();
+  const y = ((e.clientY - r.top) / r.height) * H;
+  const i = menuItems.findIndex((m) => Math.abs(m.y - y) < 36);
+  if (i === 0) newCouchGame(); else if (i === 1) showOnline();
+});
 
 function drawPause() {
   ctx.fillStyle = 'rgba(0,0,0,0.6)';
@@ -111,23 +253,24 @@ function drawPause() {
   drawText(ctx, 'Esc / Start  resume     R / Y  restart     Q / B  quit to title', 960, 500, 28, '#ccc', 'center', 'middle');
 }
 
-function drawWin() {
-  if (!world) return;
-  ctx.fillStyle = 'rgba(0,0,0,0.65)';
+/** @param {number} winner @param {Record<number, any>} stats @param {number} frame @param {Record<number,string>} [names] */
+function drawResults(winner, stats, frame, names = {}) {
+  ctx.fillStyle = 'rgba(0,0,0,0.7)';
   ctx.fillRect(0, 0, W, H);
-  const t = world.winner;
-  drawText(ctx, t === 1 ? 'BLUE WINS!' : 'RED WINS!', 960, 330, 130, COLORS[t], 'center', 'middle');
-  [1, 2].forEach((team, i) => {
-    const s = world?.stats[team];
-    const x = 640 + i * 640;
-    drawText(ctx, team === 1 ? 'BLUE' : 'RED', x, 480, 34, COLORS[team], 'center', 'top');
+  const wn = names[winner] ? `${names[winner].toUpperCase()} WINS!` : `${TEAM_NAMES[winner].toUpperCase()} WINS!`;
+  drawText(ctx, wn, 960, 260, 110, COLORS[winner], 'center', 'middle');
+  const teams = Object.keys(stats).map(Number);
+  const colW = Math.min(420, 1700 / teams.length);
+  teams.forEach((team, i) => {
+    const s = stats[team];
+    const x = 960 + (i - (teams.length - 1) / 2) * colW;
+    drawText(ctx, (names[team] || TEAM_NAMES[team]).slice(0, 12), x, 400, 30, COLORS[team], 'center', 'top');
     ['shipsBuilt', 'shipsLost', 'buildingsBuilt', 'buildingsLost'].forEach((k, j) => {
-      drawText(ctx, `${k.replace(/([A-Z])/g, ' $1').toLowerCase()}: ${s[k]}`, x, 530 + j * 34, 24, '#ddd', 'center', 'top');
+      drawText(ctx, `${k.replace(/([A-Z])/g, ' $1').toLowerCase()}: ${s[k]}`, x, 450 + j * 32, teams.length > 4 ? 16 : 22, '#ddd', 'center', 'top');
     });
   });
-  const mins = Math.floor(world.frame / 3600), secs = Math.floor(world.frame / 60) % 60;
-  drawText(ctx, `match time ${mins}:${String(secs).padStart(2, '0')}`, 960, 720, 24, '#aaa', 'center', 'top');
-  drawText(ctx, 'ENTER / START to play again · Esc for title', 960, 820, 30, '#fff', 'center', 'middle');
+  const mins = Math.floor(frame / 3600), secs = Math.floor(frame / 60) % 60;
+  drawText(ctx, `match time ${mins}:${String(secs).padStart(2, '0')}`, 960, 640, 24, '#aaa', 'center', 'top');
 }
 
 function draw() {
@@ -137,13 +280,46 @@ function draw() {
     return;
   }
   if (scene === 'title') { drawTitle(); return; }
-  if (world) render(ctx, world);
+  if (scene === 'online') { drawBackdrop(); return; }
+  if (scene === 'onlineGame') {
+    const { vm, events } = net.view();
+    if (vm) {
+      addEffects(events);
+      addMessages(events);
+      const me = vm.pilots.find((p) => p.team === net.team);
+      playSounds(events, me ? [me] : vm.pilots);
+      const names = {}, connected = {};
+      for (const p of net.room?.players || []) if (p.team) { names[p.team] = p.name; connected[p.team] = p.on; }
+      renderOnline(ctx, vm, net.team, { ping: net.ping, names, connected });
+    } else {
+      drawBackdrop();
+      drawText(ctx, 'Waiting for the server…', 960, 540, 40, '#fff', 'center', 'middle');
+    }
+    if (net.status === 'connecting') drawText(ctx, 'Connection lost — reconnecting…', 960, 80, 30, '#ff6b6b', 'center', 'middle');
+    if (onlineMenu) {
+      ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(0, 0, W, H);
+      drawText(ctx, 'MENU', 960, 420, 80, '#fff', 'center', 'middle');
+      drawText(ctx, 'Esc / Start  back to the game     Q / B  leave the match', 960, 520, 28, '#ccc', 'center', 'middle');
+      drawText(ctx, '(the match keeps running while this menu is open)', 960, 570, 20, '#888', 'center', 'middle');
+    }
+    if (net.end) {
+      const names = {};
+      for (const p of net.room?.players || []) if (p.team) names[p.team] = p.name;
+      drawResults(net.end.winner, net.end.stats, net.end.frame, names);
+      drawText(ctx, 'ENTER for the lobby', 960, 800, 30, '#fff', 'center', 'middle');
+    }
+    return;
+  }
+  if (world) renderCouch(ctx, fromWorld(world));
   if (scene === 'pause') drawPause();
-  if (scene === 'win') drawWin();
+  if (scene === 'win' && world) {
+    drawResults(world.winner, world.stats, world.frame);
+    drawText(ctx, 'ENTER / START to play again · Esc for title', 960, 800, 30, '#fff', 'center', 'middle');
+  }
   if (muted) drawText(ctx, 'MUTED', 1900, 20, 16, '#888', 'right', 'top');
 }
 
-// fixed timestep loop
+// ---------------- loop ----------------
 const STEP = 1000 / 60;
 let acc = 0, last = performance.now();
 function frame(now) {
@@ -157,17 +333,19 @@ function frame(now) {
 }
 
 initInput();
-addEventListener('pointerdown', () => unlockAudio());
 addEventListener('keydown', () => unlockAudio(), { once: true });
-document.getElementById('fs')?.addEventListener('click', () => {
+$('fs').addEventListener('click', () => {
   const el = document.documentElement;
   if (!document.fullscreenElement) el.requestFullscreen?.().catch(() => {}); else document.exitFullscreen?.();
 });
 
 loadAssets((d, t) => { loadProgress = d / t; })
-  .then(() => { scene = 'title'; })
-  .catch((e) => { scene = 'loading'; console.error(e); alert('Failed to load assets: ' + e.message); });
+  .then(() => {
+    scene = 'title';
+    if (params.get('room')) showOnline();
+  })
+  .catch((e) => { console.error(e); alert('Failed to load assets: ' + e.message); });
 requestAnimationFrame(frame);
 
 // handy for debugging from the console
-/** @type {any} */ (window).bz = { get world() { return world; } };
+/** @type {any} */ (window).bz = { get world() { return world; }, net };

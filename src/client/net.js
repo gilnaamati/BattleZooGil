@@ -1,0 +1,209 @@
+// @ts-check
+// Online client: WebSocket connection, lobby state, and snapshot interpolation into a ViewModel.
+import { SHIPS, BULLETS, BUILDINGS } from '../sim/data.js';
+import { SHIP_TYPES, BULLET_TYPES, ANIMS, STATES, packInput } from '../net/protocol.js';
+
+/** @typedef {import('./viewmodel.js').ViewModel} ViewModel */
+
+const INTERP_FRAMES = 7; // render ~117 ms behind the newest server state (snapshots come every 3 frames)
+
+const lerp = (a, b, t) => a + (b - a) * t;
+const lerpAngle = (a, b, t) => { let d = ((b - a) % 360 + 540) % 360 - 180; return a + d * t; };
+
+/** Work out the WebSocket URL: ?server=..., saved setting, or the page's own host. */
+export function defaultServerUrl() {
+  const q = new URLSearchParams(location.search).get('server');
+  if (q) return normalizeServer(q);
+  const saved = localStorage.getItem('bz.server');
+  if (saved) return saved;
+  if (location.hostname.endsWith('github.io') || location.protocol === 'file:') return '';
+  return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
+}
+export function normalizeServer(s) {
+  s = s.trim();
+  if (!s) return '';
+  if (!/^wss?:\/\//.test(s)) s = (s.startsWith('localhost') || /^\d/.test(s) ? 'ws://' : 'wss://') + s;
+  if (!/\/ws$/.test(s)) s = s.replace(/\/$/, '') + '/ws';
+  return s;
+}
+
+export class NetClient {
+  constructor() {
+    /** @type {WebSocket|null} */
+    this.ws = null;
+    this.url = '';
+    this.status = 'offline'; // offline | connecting | online | error
+    this.error = '';
+    this.id = '';
+    this.token = localStorage.getItem('bz.token') || '';
+    this.name = localStorage.getItem('bz.name') || '';
+    /** @type {any} */
+    this.room = null;
+    this.team = 0;
+    /** @type {any} */
+    this.init = null;
+    /** @type {any[]} decoded snapshots, oldest first */
+    this.snaps = [];
+    this.offset = NaN; // server frame - local frame clock
+    this.ping = 0;
+    this.pendingEvents = [];
+    /** @type {any} */
+    this.end = null;
+    this.lastInput = '';
+    this.lastInputAt = 0;
+    this.onChange = () => {};
+    this.planetsStatic = [];
+  }
+
+  connect(url, name) {
+    this.url = url;
+    this.name = name;
+    localStorage.setItem('bz.name', name);
+    if (this.ws) { this.ws.onclose = null; this.ws.close(); }
+    this.status = 'connecting';
+    this.error = '';
+    this.onChange();
+    let ws;
+    try { ws = new WebSocket(url); } catch (e) { this.status = 'error'; this.error = 'Bad server address.'; this.onChange(); return; }
+    this.ws = ws;
+    ws.onopen = () => {
+      this.status = 'online';
+      this.send({ t: 'hello', name, token: this.token || undefined });
+      this.onChange();
+    };
+    ws.onclose = () => {
+      if (this.status === 'online' && this.room) {
+        // try to get back into the same seat
+        this.status = 'connecting';
+        this.onChange();
+        setTimeout(() => { if (this.ws === ws) this.connect(this.url, this.name); }, 1500);
+        return;
+      }
+      this.status = 'error';
+      this.error = this.error || 'Could not reach the server.';
+      this.onChange();
+    };
+    ws.onmessage = (e) => this.onMessage(JSON.parse(e.data));
+    clearInterval(/** @type {any} */ (this.pingTimer));
+    this.pingTimer = setInterval(() => this.send({ t: 'ping', c: performance.now() }), 2000);
+  }
+
+  disconnect() {
+    this.room = null;
+    this.init = null;
+    if (this.ws) { this.ws.onclose = null; this.ws.close(); }
+    this.ws = null;
+    this.status = 'offline';
+    clearInterval(/** @type {any} */ (this.pingTimer));
+  }
+
+  send(o) { if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify(o)); }
+
+  onMessage(m) {
+    switch (m.t) {
+      case 'welcome':
+        this.id = m.id; this.token = m.token;
+        localStorage.setItem('bz.token', m.token);
+        break;
+      case 'room':
+        this.room = m.code ? m : null;
+        if (!m.code) { this.init = null; }
+        break;
+      case 'start':
+        this.team = m.team;
+        this.init = m.init;
+        this.end = null;
+        this.snaps = [];
+        this.offset = NaN;
+        this.pendingEvents = [];
+        this.planetsStatic = m.init.planets.map(([id, x, y, size, frame, angle]) => ({ id, x, y, size, frame, angle, team: 0 }));
+        break;
+      case 's': this.addSnapshot(m); return; // no UI change needed
+      case 'end': this.end = m; break;
+      case 'error': this.error = m.msg; break;
+      case 'pong': this.ping = Math.round(performance.now() - m.c); return;
+    }
+    this.onChange();
+  }
+
+  get playing() { return !!(this.init && this.room && this.room.state === 'playing'); }
+
+  addSnapshot(m) {
+    const now = performance.now() * 0.06; // local clock in frames
+    const sample = m.f - now;
+    this.offset = Number.isNaN(this.offset) ? sample : this.offset + (sample - this.offset) * 0.05;
+    if (sample > this.offset) this.offset += (sample - this.offset) * 0.3; // snapshots arriving "early" pull the clock forward faster
+    const byId = (arr) => { const o = new Map(); for (const e of arr) o.set(e[0], e); return o; };
+    this.snaps.push({ f: m.f, pl: m.pl, sh: byId(m.sh), st: m.st, pr: byId(m.pr), mm: m.mm, pt: m.pt, cd: m.cd });
+    while (this.snaps.length > 30) this.snaps.shift();
+    for (const e of m.ev) this.pendingEvents.push({ f: m.f, e });
+  }
+
+  /** Send our input (only when it changed, plus a keep-alive). */
+  sendInput(inp) {
+    const packed = packInput(inp);
+    const key = packed.join(',');
+    const now = performance.now();
+    if (key !== this.lastInput || now - this.lastInputAt > 250) {
+      this.send({ t: 'in', i: packed });
+      this.lastInput = key;
+      this.lastInputAt = now;
+    }
+  }
+
+  /**
+   * Interpolated view model for "now", plus the events whose time has come.
+   * @returns {{vm: ViewModel|null, events: any[]}}
+   */
+  view() {
+    if (!this.init || !this.snaps.length) return { vm: null, events: [] };
+    const rf = performance.now() * 0.06 + this.offset - INTERP_FRAMES;
+    let a = this.snaps[0], b = a;
+    for (let i = this.snaps.length - 1; i >= 0; i--) {
+      if (this.snaps[i].f <= rf) { a = this.snaps[i]; b = this.snaps[i + 1] || a; break; }
+    }
+    const t = b.f > a.f ? Math.max(0, Math.min(1, (rf - a.f) / (b.f - a.f))) : 0;
+
+    const events = [];
+    while (this.pendingEvents.length && this.pendingEvents[0].f <= rf) events.push(this.pendingEvents.shift().e);
+
+    const names = {};
+    for (const p of this.room?.players || []) if (p.team) names[p.team] = p.name;
+    const pilots = b.pl.map((q) => {
+      const p = a.pl.find((x) => x[0] === q[0]) || q;
+      const g = q[17];
+      const shipRow = q[8] ? b.sh.get(q[8]) : null;
+      return {
+        team: q[0], name: names[q[0]], x: lerp(p[1], q[1], t), y: lerp(p[2], q[2], t), imageAngle: lerpAngle(p[3], q[3], t),
+        facing: q[4], anim: ANIMS[q[5]], animFrame: q[6], state: STATES[q[7]], onShip: !!q[8],
+        res: q[9], resMax: q[10], resRate: q[11], resSupply: q[12], resUsage: q[13], prodState: q[14], planets: q[15],
+        selected: q[16], ghost: g ? { x: g[0], y: g[1], angle: g[2] } : null,
+        ship: shipRow ? { name: SHIP_TYPES[shipRow[1]], hp: shipRow[6] } : null,
+      };
+    });
+    const ships = [];
+    for (const q of b.sh.values()) {
+      const p = a.sh.get(q[0]) || q;
+      ships.push({ id: q[0], def: SHIPS[SHIP_TYPES[q[1]]], team: q[2], x: lerp(p[3], q[3], t), y: lerp(p[4], q[4], t),
+        angle: lerpAngle(p[5], q[5], t), hp: q[6], pilotTeam: q[7], loaded: q[8] });
+    }
+    const projectiles = [];
+    for (const q of b.pr.values()) {
+      const p = a.pr.get(q[0]) || q;
+      projectiles.push({ def: BULLETS[BULLET_TYPES[q[1]]], team: q[2], x: lerp(p[3], q[3], t), y: lerp(p[4], q[4], t),
+        direction: lerpAngle(p[5], q[5], t), wiggle: q[6] });
+    }
+    const structures = b.st.map((q) => ({ def: BUILDINGS[q[1]], team: q[2], x: q[3], y: q[4], angle: q[5], hp: q[6],
+      active: !!q[7], gunDir: q[8] }));
+    this.planetsStatic.forEach((p, i) => { p.team = b.pt[i]; });
+    return {
+      events,
+      vm: {
+        W: this.init.W, H: this.init.H, players: this.init.players, winNumber: this.init.winNumber,
+        planets: this.planetsStatic, pilots, ships, structures, projectiles,
+        minimap: b.mm.map((m) => ({ x: m[0] * 20, y: m[1] * 20, team: m[2] })),
+        countdown: b.cd ? { team: b.cd[0], count: b.cd[1] } : null,
+      },
+    };
+  }
+}

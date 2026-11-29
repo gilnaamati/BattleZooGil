@@ -1,15 +1,26 @@
 // @ts-check
-// Split-screen renderer + dashboard, ported from the legacy draw events.
+// Renderer: couch split-screen (original dashboard art) and online full-screen view with its own HUD.
+// Everything is drawn from a ViewModel (see viewmodel.js), so local and online games share this code.
 import { GAME, BUILDINGS } from '../sim/data.js';
 import { ldx, ldy, pdist } from '../sim/gm.js';
-import { SPRITES, drawSprite } from './assets.js';
+import { SPRITES, drawSprite, teamSheet } from './assets.js';
 
-/** @typedef {import('../sim/world.js').World} World */
+/** @typedef {import('./viewmodel.js').ViewModel} ViewModel */
+/** @typedef {import('./viewmodel.js').VPilot} VPilot */
 
 export const W = 1920, H = 1080;
-export const COLORS = { 1: '#00ffff', 2: '#ff0046', 0: '#3cdc3c', 3: '#ffe600' };
+/** team colours. 0 = neutral, -1 = contested */
+export const COLORS = { 1: '#00ffff', 2: '#ff0046', 3: '#ffd21e', 4: '#46e646', 5: '#ff8c1e', 6: '#b45cff', 7: '#ff6ec7', 8: '#e8e8e8', 0: '#3cdc3c', '-1': '#ffffff' };
+export const TEAM_NAMES = { 1: 'Blue', 2: 'Red', 3: 'Yellow', 4: 'Green', 5: 'Orange', 6: 'Purple', 7: 'Pink', 8: 'White' };
 const UI_GREEN = 'rgb(76,215,42)', UI_RED = 'rgb(217,38,37)';
 const FONT = '"Courier New", ui-monospace, monospace';
+const colorOf = (t) => COLORS[t] || '#fff';
+
+/** draw a 2-frame (blue/red) unit sprite for any team */
+function unit(ctx, name, team, x, y, xs = 1, ys = 1, angle = 0, alpha = 1) {
+  if (team <= 2) drawSprite(ctx, name, Math.max(0, team - 1), x, y, xs, ys, angle, alpha);
+  else drawSprite(ctx, teamSheet(name, team), 0, x, y, xs, ys, angle, alpha);
+}
 
 // ---------- client-side visual effects (explosion_graphic_1/2, obj_hit) ----------
 const effects = [];
@@ -23,7 +34,7 @@ export function addEffects(events) {
       effects.push({ kind: 'shards', x: e.x, y: e.y, size: e.size, life: e.life, t: 0, vx: 0, vy: 0 });
       effects.push({ kind: 'burst', x: e.x, y: e.y, size: Math.max(10, e.size), life: 15, t: 0, vx: 0, vy: 0, dist: 100, s: 0 });
     } else if (e.type === 'hit') {
-      effects.push({ kind: 'shards', x: e.x, y: e.y, size: 20, life: 10, t: 0, vx: e.vx, vy: e.vy });
+      effects.push({ kind: 'shards', x: e.x, y: e.y, size: 20, life: 10, t: 0, vx: e.vx || 0, vy: e.vy || 0 });
     }
   }
 }
@@ -32,6 +43,7 @@ export function stepEffects() {
   for (const f of effects) { f.t++; f.x += f.vx; f.y += f.vy; }
   for (let i = effects.length - 1; i >= 0; i--) if (effects[i].t >= effects[i].life) effects.splice(i, 1);
 }
+export function clearEffects() { effects.length = 0; }
 
 /** @param {CanvasRenderingContext2D} ctx */
 function drawEffect(ctx, f) {
@@ -77,10 +89,17 @@ function drawEffect(ctx, f) {
   }
 }
 
-// ---------- starfield (obj_space) ----------
-const stars = [];
-for (let i = 0; i < 1400; i++) {
-  stars.push({ x: rnd() * (GAME.arenaWidth + 1600) - 800, y: rnd() * (GAME.arenaHeight + 1600) - 800, o: rnd() * 0.3 + 0.08, c: randColor(), s: rnd() < 0.1 ? 2 : 1 });
+// ---------- starfield (obj_space), regenerated per arena size ----------
+let stars = [], starsFor = '';
+function ensureStars(vm) {
+  const key = vm.W + 'x' + vm.H;
+  if (key === starsFor) return;
+  starsFor = key;
+  stars = [];
+  const n = Math.round((vm.W + 1600) * (vm.H + 1600) / 10000);
+  for (let i = 0; i < n; i++) {
+    stars.push({ x: rnd() * (vm.W + 1600) - 800, y: rnd() * (vm.H + 1600) - 800, o: rnd() * 0.3 + 0.08, c: randColor(), s: rnd() < 0.1 ? 2 : 1 });
+  }
 }
 
 function healthbar(ctx, x, y, frac) {
@@ -90,18 +109,23 @@ function healthbar(ctx, x, y, frac) {
   ctx.fillRect(x - 10, y + 15, 20 * Math.max(0, frac), 3);
 }
 
-/** World view for one player. @param {CanvasRenderingContext2D} ctx @param {World} world */
-function drawView(ctx, world, pilot, portX) {
-  const camX = Math.round(pilot.x - GAME.viewWidth / 2);
-  const camY = Math.round(pilot.y - 360);
+/**
+ * World view centred on `focus`, drawn into a port of the canvas.
+ * @param {CanvasRenderingContext2D} ctx @param {ViewModel} vm
+ * @param {{x:number,y:number}} focus @param {{x:number,y:number,w:number,h:number,anchorY:number}} port
+ */
+function drawView(ctx, vm, focus, port) {
+  ensureStars(vm);
+  const camX = Math.round(focus.x - port.w / 2);
+  const camY = Math.round(focus.y - port.anchorY);
   ctx.save();
   ctx.beginPath();
-  ctx.rect(portX, 0, GAME.viewWidth, GAME.viewHeight);
+  ctx.rect(port.x, port.y, port.w, port.h);
   ctx.clip();
   ctx.fillStyle = 'rgb(11,1,27)';
-  ctx.fillRect(portX, 0, GAME.viewWidth, GAME.viewHeight);
-  ctx.translate(portX - camX, -camY);
-  const inView = (x, y, m) => x > camX - m && x < camX + GAME.viewWidth + m && y > camY - m && y < camY + GAME.viewHeight + m;
+  ctx.fillRect(port.x, port.y, port.w, port.h);
+  ctx.translate(port.x - camX, port.y - camY);
+  const inView = (x, y, m) => x > camX - m && x < camX + port.w + m && y > camY - m && y < camY + port.h + m;
 
   for (const s of stars) {
     if (!inView(s.x, s.y, 2)) continue;
@@ -113,16 +137,16 @@ function drawView(ctx, world, pilot, portX) {
   ctx.strokeStyle = 'rgba(120,80,200,0.25)';
   ctx.lineWidth = 4;
   ctx.setLineDash([20, 20]);
-  ctx.strokeRect(-GAME.roomMinWrap, -GAME.roomMinWrap, GAME.arenaWidth + 2 * GAME.roomMinWrap, GAME.arenaHeight + 2 * GAME.roomMinWrap);
+  ctx.strokeRect(-GAME.roomMinWrap, -GAME.roomMinWrap, vm.W + 2 * GAME.roomMinWrap, vm.H + 2 * GAME.roomMinWrap);
   ctx.setLineDash([]);
 
   // planets (depth 200)
-  for (const p of world.planets) {
+  for (const p of vm.planets) {
     if (!inView(p.x, p.y, p.size)) continue;
     const sc = p.size / GAME.planetSpriteSize;
     drawSprite(ctx, 'spr_planet_purple2', p.frame, p.x, p.y, sc, sc, p.angle);
     if (p.team) {
-      ctx.strokeStyle = COLORS[p.team];
+      ctx.strokeStyle = colorOf(p.team);
       ctx.globalAlpha = 0.35;
       ctx.lineWidth = 3;
       ctx.beginPath(); ctx.arc(p.x, p.y, p.size / 2 + 6, 0, Math.PI * 2); ctx.stroke();
@@ -131,60 +155,59 @@ function drawView(ctx, world, pilot, portX) {
   }
 
   // projectiles (depth 101)
-  for (const b of world.projectiles) {
+  for (const b of vm.projectiles) {
     if (!inView(b.x, b.y, 700)) continue;
-    if (b.kind === 'laser') drawLaser(ctx, b);
-    else drawSprite(ctx, b.def.sprite, b.team - 1, b.x, b.y, 1, 1, b.direction);
+    if (b.def.type === 'laser') drawLaser(ctx, b);
+    else unit(ctx, b.def.sprite, b.team, b.x, b.y, 1, 1, b.direction);
   }
 
   // structures (depth 100)
-  for (const s of world.structures) {
+  for (const s of vm.structures) {
     if (!inView(s.x, s.y, 80)) continue;
-    drawSprite(ctx, s.def.sprite, s.team - 1, s.x, s.y, 1, 1, s.angle, s.active ? 1 : 0.55);
-    if (s.def.isGun) drawSprite(ctx, 'spr_gun_mount', s.team - 1, s.x + ldx(20, s.angle), s.y + ldy(20, s.angle), 1, 1, s.gunDir);
+    unit(ctx, s.def.sprite, s.team, s.x, s.y, 1, 1, s.angle, s.active ? 1 : 0.55);
+    if (s.def.isGun) unit(ctx, 'spr_gun_mount', s.team, s.x + ldx(20, s.angle), s.y + ldy(20, s.angle), 1, 1, s.gunDir);
     if (s.hp < s.def.hp * 0.9) healthbar(ctx, s.x, s.y, s.hp / s.def.hp);
   }
 
   // build ranges + ghost building for every pilot standing on a planet
-  for (const p of world.pilots) {
-    if (p.ship) continue;
+  for (const p of vm.pilots) {
+    if (p.onShip || !inView(p.x, p.y, 100)) continue;
     ctx.strokeStyle = 'rgba(255,255,255,0.2)';
     ctx.lineWidth = 1;
-    for (const s of world.structures) {
+    for (const s of vm.structures) {
       if (pdist(s.x, s.y, p.x, p.y) < 90) { ctx.beginPath(); ctx.arc(s.x, s.y, GAME.structureRadius, 0, Math.PI * 2); ctx.stroke(); }
     }
-    if (p.state === 'on_planet' && p.canBuild(world)) {
-      const slot = p.buildSlot();
-      if (slot) drawSprite(ctx, p.building.sprite, p.team - 1, slot.x, slot.y, 1, 1, slot.angle, 0.3);
-    }
+    if (p.ghost) unit(ctx, BUILDINGS[p.selected - 1].sprite, p.team, p.ghost.x, p.ghost.y, 1, 1, p.ghost.angle, 0.3);
   }
 
   // pilots (depth 0)
-  for (const p of world.pilots) {
-    if (p.ship) continue;
-    const red = p.team === 2 ? '_red' : '';
-    const name = { run: 'spr_bunny_run', stand: 'spr_bunny_stand', jump: 'spr_bunny_jumping', drop: 'spr_bunny_drop' }[p.anim] + red;
-    drawSprite(ctx, name, p.animFrame, p.x, p.y, p.facing, 1, p.imageAngle);
-    ctx.fillStyle = COLORS[p.team];
+  for (const p of vm.pilots) {
+    if (p.onShip || !inView(p.x, p.y, 60)) continue;
+    const base = { run: 'spr_bunny_run', stand: 'spr_bunny_stand', jump: 'spr_bunny_jumping', drop: 'spr_bunny_drop' }[p.anim] || 'spr_bunny_drop';
+    const sheet = p.team === 2 ? base + '_red' : teamSheet(base, p.team);
+    drawSprite(ctx, sheet, p.animFrame, p.x, p.y, p.facing, 1, p.imageAngle);
+    ctx.fillStyle = colorOf(p.team);
     ctx.font = `bold 14px ${FONT}`;
     ctx.textAlign = 'center';
-    ctx.fillText('P' + p.team, p.x + ldx(48, p.imageAngle + 90), p.y + ldy(48, p.imageAngle + 90) + 5);
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillText(p.name || 'P' + p.team, p.x + ldx(48, p.imageAngle + 90), p.y + ldy(48, p.imageAngle + 90) + 5);
   }
 
   // explosions
   for (const f of effects) if (inView(f.x, f.y, 200)) drawEffect(ctx, f);
 
   // ships (depth -10)
-  for (const s of world.ships) {
+  for (const s of vm.ships) {
     if (!inView(s.x, s.y, 80)) continue;
-    const flip = s.angle > 90 && s.angle < 270 ? -1 : 1;
-    drawSprite(ctx, s.def.sprite, s.team - 1, s.x, s.y, 1, flip, s.angle);
+    const a = ((s.angle % 360) + 360) % 360;
+    const flip = a > 90 && a < 270 ? -1 : 1;
+    unit(ctx, s.def.sprite, s.team, s.x, s.y, 1, flip, s.angle);
     if (s.hp < s.def.hp * 0.9) healthbar(ctx, s.x, s.y, s.hp / s.def.hp);
-    if (s.pilotRef) {
-      ctx.strokeStyle = COLORS[s.pilotRef.team];
+    if (s.pilotTeam) {
+      ctx.strokeStyle = colorOf(s.pilotTeam);
       ctx.lineWidth = 2;
       ctx.globalAlpha = 0.7;
-      ctx.beginPath(); ctx.arc(s.x, s.y, s.radius + 14, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(s.x, s.y, s.def.radius + 14, 0, Math.PI * 2); ctx.stroke();
       ctx.globalAlpha = 1;
     }
     if (s.def.name === 'octo_ship') {
@@ -197,7 +220,7 @@ function drawView(ctx, world, pilot, portX) {
 
 /** @param {CanvasRenderingContext2D} ctx */
 function drawLaser(ctx, b) {
-  const d = b.def, w = b.wiggle, col = COLORS[b.team];
+  const d = b.def, w = b.wiggle, col = colorOf(b.team);
   const spread = d.spread, glow = d.glow, R = d.laserRange;
   const tri = (len, half, c0) => {
     const g = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, Math.max(1, len));
@@ -222,19 +245,25 @@ function drawLaser(ctx, b) {
   ctx.restore();
 }
 
-// ---------- dashboard ----------
-const HUD = {
-  1: { energy: 276, alignE: 'left', maxR: 449, alignM: 'right', planetsX: 894, sel: 151, flip: 1, prod: 376, info: 480 },
-  2: { energy: 1648, alignE: 'right', maxR: 1471, alignM: 'left', planetsX: 1002, sel: 1770, flip: -1, prod: 1470, info: 1440 },
-};
-
-/** messages per team for the infoline */
-const messages = { 1: { text: '', color: '#fff', t: 0 }, 2: { text: '', color: '#fff', t: 0 } };
+// ---------- messages (infoline) ----------
+/** @type {Record<number, {text:string,color:string,t:number}>} */
+const messages = {};
 export function addMessages(events) {
-  for (const e of events) if (e.type === 'message' && messages[e.team]) messages[e.team] = { text: e.text, color: e.color === 'red' ? '#ff3b3b' : e.color === 'green' ? '#3cff3c' : '#ffe600', t: 120 };
+  for (const e of events) {
+    if (e.type !== 'message') continue;
+    messages[e.team] = { text: e.text, color: e.color === 'red' ? '#ff3b3b' : e.color === 'green' ? '#3cff3c' : '#ffe600', t: 120 };
+  }
+}
+function drawMessage(ctx, team, x, y) {
+  const m = messages[team];
+  if (!m || m.t <= 0) return;
+  m.t--;
+  ctx.globalAlpha = Math.min(1, m.t / 30);
+  text(ctx, m.text, x, y, 26, m.color, 'center', 'middle');
+  ctx.globalAlpha = 1;
 }
 
-function text(ctx, str, x, y, size, color, align = 'left', baseline = 'top') {
+export function text(ctx, str, x, y, size, color, align = 'left', baseline = 'top') {
   ctx.font = `bold ${size}px ${FONT}`;
   ctx.fillStyle = color;
   ctx.textAlign = /** @type {CanvasTextAlign} */ (align);
@@ -242,10 +271,15 @@ function text(ctx, str, x, y, size, color, align = 'left', baseline = 'top') {
   ctx.fillText(str, x, y);
 }
 
-/** @param {CanvasRenderingContext2D} ctx @param {World} world */
-function drawDashboard(ctx, world) {
+// ---------- couch: original dashboard ----------
+const HUD = {
+  1: { energy: 276, alignE: 'left', maxR: 449, alignM: 'right', sel: 151, flip: 1, prod: 376, info: 480 },
+  2: { energy: 1648, alignE: 'right', maxR: 1471, alignM: 'left', sel: 1770, flip: -1, prod: 1470, info: 1440 },
+};
+
+/** @param {CanvasRenderingContext2D} ctx @param {ViewModel} vm */
+function drawDashboard(ctx, vm) {
   drawSprite(ctx, 'spr_gui', 0, 0, 0);
-  // building costs / upkeep (draw_buildings_cost_ui)
   BUILDINGS.forEach((b, i) => {
     const y = 780 + i * 46;
     text(ctx, String(b.cost), 262, y, 13, '#fff', 'right');
@@ -255,7 +289,7 @@ function drawDashboard(ctx, world) {
     text(ctx, up, 262, y + 18, 13, c, 'right');
     text(ctx, up, 1660, y + 18, 13, c, 'left');
   });
-  for (const p of world.pilots) {
+  for (const p of vm.pilots) {
     const h = HUD[p.team];
     if (!h) continue;
     text(ctx, String(Math.round(p.res)), h.energy, 832, 42, '#fff', h.alignE);
@@ -263,55 +297,132 @@ function drawDashboard(ctx, world) {
     text(ctx, String(Math.round(Math.abs(p.resUsage))), h.energy, 987, 42, UI_RED, h.alignE);
     text(ctx, String(Math.round(p.resMax)), h.maxR, 857, 18, '#fff', h.alignM);
     text(ctx, (p.resRate >= 0 ? '+' : '') + p.resRate.toFixed(1), h.maxR, 936, 18, '#fff', h.alignM);
-    text(ctx, String(p.planets), h.planetsX + (p.team === 1 ? 0 : 0), 6, 30, COLORS[p.team], p.team === 1 ? 'right' : 'left');
+    text(ctx, String(p.planets), p.team === 1 ? 894 : 1002, 6, 30, colorOf(p.team), p.team === 1 ? 'right' : 'left');
     drawSprite(ctx, 'spr_select_circle', 0, h.sel, 795 + (p.selected - 1) * 46, h.flip, 1);
     drawSprite(ctx, 'spr_prod', p.prodState, h.prod, 994);
-    const m = messages[p.team];
-    if (m.t > 0) {
-      m.t--;
-      ctx.globalAlpha = Math.min(1, m.t / 30);
-      text(ctx, m.text, h.info, 690, 26, m.color, 'center', 'middle');
-      ctx.globalAlpha = 1;
-    }
-    if (p.ship) text(ctx, `${p.ship.def.name.replace('_', ' ').toUpperCase()}  HP ${Math.ceil(p.ship.hp)}`, h.info, 740, 18, COLORS[p.team], 'center', 'middle');
+    drawMessage(ctx, p.team, h.info, 690);
+    if (p.ship) text(ctx, `${p.ship.name.replace('_', ' ').toUpperCase()}  HP ${Math.ceil(p.ship.hp)}`, h.info, 740, 18, colorOf(p.team), 'center', 'middle');
   }
-  text(ctx, `/ ${GAME.winNumber}`, 960, 34, 13, '#aaa', 'center');
-  drawMinimap(ctx, world);
-  if (world.countdown) {
-    const c = COLORS[world.countdown.team];
-    text(ctx, String(world.countdown.count), 480, 420, 160, c, 'center', 'middle');
-    text(ctx, String(world.countdown.count), 1440, 420, 160, c, 'center', 'middle');
+  text(ctx, `/ ${vm.winNumber}`, 960, 34, 13, '#aaa', 'center');
+  drawMinimap(ctx, vm, { x: 690, y: 818, w: 540, h: 180 }, null);
+  if (vm.countdown) {
+    const c = colorOf(vm.countdown.team);
+    text(ctx, String(vm.countdown.count), 480, 420, 160, c, 'center', 'middle');
+    text(ctx, String(vm.countdown.count), 1440, 420, 160, c, 'center', 'middle');
   }
 }
 
-function drawMinimap(ctx, world) {
-  const mx = 690, my = 818, mw = 540, mh = 180;
-  const xr = mw / GAME.arenaWidth, yr = mh / GAME.arenaHeight;
+/** @param {{x:number,y:number,w:number,h:number}} r @param {number|null} me */
+function drawMinimap(ctx, vm, r, me) {
+  const xr = r.w / vm.W, yr = r.h / vm.H;
   const mps = (SPRITES.spr_map_planet?.w || 87) - 10;
   ctx.save();
-  ctx.beginPath(); ctx.rect(mx, my, mw, mh); ctx.clip();
-  for (const p of world.planets) {
-    const sc = (p.size * xr * 1.25) / mps;
-    drawSprite(ctx, 'spr_map_planet', p.team, mx + p.x * xr, my + p.y * yr, sc, sc);
+  ctx.beginPath(); ctx.rect(r.x, r.y, r.w, r.h); ctx.clip();
+  for (const p of vm.planets) {
+    if (vm.players <= 2) {
+      const sc = (p.size * xr * 1.25) / mps;
+      drawSprite(ctx, 'spr_map_planet', p.team === -1 ? 3 : p.team, r.x + p.x * xr, r.y + p.y * yr, sc, sc);
+    } else {
+      ctx.fillStyle = p.team > 0 ? colorOf(p.team) : p.team === -1 ? '#fff' : 'rgba(60,220,60,0.35)';
+      ctx.beginPath(); ctx.arc(r.x + p.x * xr, r.y + p.y * yr, Math.max(2, p.size * xr * 0.6), 0, Math.PI * 2); ctx.fill();
+    }
   }
-  for (const s of world.ships) drawSprite(ctx, 'spr_map_ship', s.team - 1, mx + s.x * xr, my + s.y * yr);
-  for (const p of world.pilots) {
-    ctx.strokeStyle = COLORS[p.team];
-    ctx.lineWidth = 1;
-    ctx.strokeRect(mx + (p.x - 480) * xr, my + (p.y - 360) * yr, 960 * xr, 720 * yr);
-    ctx.fillStyle = COLORS[p.team];
-    ctx.fillRect(mx + p.x * xr - 2, my + p.y * yr - 2, 4, 4);
+  for (const s of vm.minimap) {
+    ctx.fillStyle = colorOf(s.team);
+    ctx.fillRect(r.x + s.x * xr - 1.5, r.y + s.y * yr - 1.5, 3, 3);
+  }
+  for (const p of vm.pilots) {
+    ctx.strokeStyle = colorOf(p.team);
+    ctx.lineWidth = p.team === me ? 2 : 1;
+    if (me === null || p.team === me) {
+      const vw = me === null ? 960 : 1920, vh = me === null ? 720 : 1080;
+      ctx.strokeRect(r.x + (p.x - vw / 2) * xr, r.y + (p.y - vh / 2) * yr, vw * xr, vh * yr);
+    }
+    ctx.fillStyle = colorOf(p.team);
+    ctx.fillRect(r.x + p.x * xr - 3, r.y + p.y * yr - 3, 6, 6);
   }
   ctx.restore();
 }
 
-/** Full frame. @param {CanvasRenderingContext2D} ctx @param {World} world */
-export function render(ctx, world) {
+/** Couch split screen. @param {CanvasRenderingContext2D} ctx @param {ViewModel} vm */
+export function renderCouch(ctx, vm) {
   ctx.clearRect(0, 0, W, H);
-  const p1 = world.pilots[0], p2 = world.pilots[1];
-  if (p1) drawView(ctx, world, p1, 0);
-  if (p2) drawView(ctx, world, p2, GAME.viewWidth);
-  drawDashboard(ctx, world);
+  const [p1, p2] = vm.pilots;
+  if (p1) drawView(ctx, vm, p1, { x: 0, y: 0, w: 960, h: 1080, anchorY: 360 });
+  if (p2) drawView(ctx, vm, p2, { x: 960, y: 0, w: 960, h: 1080, anchorY: 360 });
+  drawDashboard(ctx, vm);
 }
 
-export { text as drawText };
+// ---------- online: full screen + compact HUD ----------
+const PROD_TEXT = [['FULL PRODUCTION', UI_GREEN], ['LOW PRODUCTION', '#ffd21e'], ['NO PRODUCTION', UI_RED]];
+
+function panel(ctx, x, y, w, h) {
+  ctx.fillStyle = 'rgba(6,8,20,0.78)';
+  ctx.strokeStyle = 'rgba(140,160,220,0.35)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(x, y, w, h, 10); else ctx.rect(x, y, w, h);
+  ctx.fill(); ctx.stroke();
+}
+
+/**
+ * @param {CanvasRenderingContext2D} ctx @param {ViewModel} vm @param {number} me my team
+ * @param {{ping?:number, names?:Record<number,string>, connected?:Record<number,boolean>}} extra
+ */
+export function renderOnline(ctx, vm, me, extra = {}) {
+  ctx.clearRect(0, 0, W, H);
+  const mine = vm.pilots.find((p) => p.team === me) || vm.pilots[0];
+  if (!mine) return;
+  drawView(ctx, vm, mine, { x: 0, y: 0, w: W, h: H, anchorY: 470 });
+
+  // scoreboard
+  const rows = [...vm.pilots].sort((a, b) => b.planets - a.planets);
+  panel(ctx, 16, 16, 330, 54 + rows.length * 30);
+  text(ctx, `Hold ${vm.winNumber} of ${vm.planets.length} planets`, 30, 28, 18, '#bbb');
+  rows.forEach((p, i) => {
+    const y = 58 + i * 30;
+    ctx.fillStyle = colorOf(p.team);
+    ctx.beginPath(); ctx.arc(38, y + 10, 8, 0, Math.PI * 2); ctx.fill();
+    const nm = (extra.names?.[p.team] || TEAM_NAMES[p.team]) + (extra.connected && extra.connected[p.team] === false ? ' (away)' : '');
+    text(ctx, nm.slice(0, 18), 56, y, 20, p.team === me ? '#fff' : '#ccc');
+    text(ctx, String(p.planets), 330, y, 22, colorOf(p.team), 'right');
+  });
+  if (extra.ping !== undefined) text(ctx, `${extra.ping} ms`, W - 20, 20, 16, '#888', 'right');
+
+  // energy panel
+  panel(ctx, 16, H - 170, 300, 154);
+  text(ctx, 'ENERGY', 32, H - 158, 16, '#aaa');
+  text(ctx, String(Math.round(mine.res)), 32, H - 138, 54, '#fff');
+  text(ctx, `/ ${Math.round(mine.resMax)}`, 300, H - 116, 20, '#aaa', 'right');
+  text(ctx, `${mine.resRate >= 0 ? '+' : ''}${mine.resRate.toFixed(1)} / s`, 32, H - 76, 22, mine.resRate >= 0 ? UI_GREEN : UI_RED);
+  const [pt, pc] = PROD_TEXT[mine.prodState] || PROD_TEXT[0];
+  text(ctx, pt, 32, H - 44, 18, pc);
+
+  // build bar
+  const bw = 150, gap = 8, bx0 = 340, by = H - 140;
+  BUILDINGS.forEach((b, i) => {
+    const x = bx0 + i * (bw + gap);
+    const sel = mine.selected === i + 1;
+    panel(ctx, x, by, bw, 124);
+    if (sel) { ctx.strokeStyle = colorOf(me); ctx.lineWidth = 4; ctx.strokeRect(x + 2, by + 2, bw - 4, 120); }
+    const afford = mine.res >= b.cost;
+    unit(ctx, b.sprite, me, x + 52, by + 58, 0.9, 0.9, 90, afford ? 1 : 0.35);
+    text(ctx, b.label.replace(' factory', '').replace('Power ', ''), x + bw / 2, by + 96, 14, afford ? '#fff' : '#777', 'center');
+    text(ctx, String(b.cost), x + bw - 10, by + 10, 18, afford ? '#fff' : '#f66', 'right');
+    text(ctx, i === 0 ? `+${b.supply}` : b.supply ? String(b.supply) : '', x + bw - 10, by + 32, 14, i === 0 ? UI_GREEN : UI_RED, 'right');
+    text(ctx, String(i + 1), x + 10, by + 8, 14, '#666');
+  });
+  text(ctx, 'up/down: choose · shoot: build', bx0, by - 24, 14, '#888');
+
+  // minimap (keep the arena's aspect ratio)
+  const mmW = vm.players > 2 ? 300 : 480, mmH = Math.round(mmW * vm.H / vm.W);
+  const mm = { x: W - mmW - 20, y: H - mmH - 20, w: mmW, h: mmH };
+  panel(ctx, mm.x - 6, mm.y - 6, mm.w + 12, mm.h + 12);
+  drawMinimap(ctx, vm, mm, me);
+
+  drawMessage(ctx, me, W / 2, 140);
+  if (mine.ship) text(ctx, `${mine.ship.name.replace('_', ' ').toUpperCase()}  HP ${Math.ceil(mine.ship.hp)}`, W / 2, 180, 20, colorOf(me), 'center', 'middle');
+  if (vm.countdown) text(ctx, String(vm.countdown.count), W / 2, 330, 160, colorOf(vm.countdown.team), 'center', 'middle');
+}
+
+export { colorOf };

@@ -33,6 +33,15 @@ What was ported faithfully, and where the web version deliberately differs.
 | Short key taps | could be missed | taps between frames are latched | |
 | Visuals | — | faint ownership ring around planets, ring around piloted ships, "P1/P2" labels | readability |
 
+## Online / multi-player additions (not in the original)
+| Area | Choice |
+|---|---|
+| 3–8 player map | rotational symmetry, 6 planets per player, arena grows with player count |
+| Win condition 3–8 players | hold 50 % of all planets for 10 s (`GAME.winShareRadial`) |
+| Planet owner values | 0 neutral, 1..8 player, -1 contested (legacy used 3 = contested) |
+| Colours 3–8 | yellow, green, orange, purple, pink, white — blue art recoloured at load time |
+| Online view | single full-screen camera + new compact HUD (the original dashboard art is 2-player only) |
+
 ## Dropped (for now)
 Replays, AI opponent / autobuilder, load-map, spectator mode (F1), stats graphs, ship "talk dirty" bubbles.
 

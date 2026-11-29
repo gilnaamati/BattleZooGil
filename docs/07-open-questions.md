@@ -6,6 +6,8 @@
 - **Priority:** make the game playable in the browser first (done: couch 2-player).
 
 ## Still open
+0. **Where to host the game server?** (Render free tier sleeps when idle; Fly.io / a €4–5 VPS stay up.)
+0. Win share for 3–8 player free-for-all: currently 50 % of planets — too hard / too easy?
 1. Faithful look (current) or modernise visuals later?
 2. Shorter matches for online (target 10–15 min)?
 3. Keep ship lifespans? Bring back the "talk dirty" speech bubbles?

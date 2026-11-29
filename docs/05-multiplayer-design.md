@@ -1,4 +1,4 @@
-# 05 — Multiplayer design (online up to 8, teams)
+# 05 — Multiplayer design (online, up to 8 players)
 
 ## Modes
 1. **Couch 2P** — exact original: one screen, split view, keyboard + gamepads. Runs fully offline.
@@ -31,3 +31,24 @@ fine, but cap entities (lifespans already help) and send bullets as spawn events
 ## Lobby & infra
 Room code / link invite, ready-up, team picker, host settings (planet count, win %, speed). Reconnect on drop.
 Region: one EU server is fine to start.
+
+## Implemented — v1 (29 Nov 2026)
+- `server/server.js` + `server/ws.js`: zero-dependency Node server (own RFC 6455 WebSocket code), also serves the
+  static game. Rooms with 4-letter codes, host starts, up to 8 players, reconnect into the same seat with a
+  token kept in localStorage, empty rooms closed after 2 min, `/health` endpoint. `Dockerfile` for hosting.
+- Server-authoritative: the shared `src/sim` runs at 60 Hz on the server. Clients send input bits only (on
+  change + 4/s keep-alive); taps shorter than a tick are latched server-side.
+- Snapshots every 3 ticks (20/s), JSON arrays, culled to each player's view (+700 px) plus a coarse ship list
+  for the minimap; ~300 B early game. Slow sockets (>256 KB queued) skip snapshots.
+- Client renders ~7 frames (~117 ms) behind the newest snapshot, interpolating positions/angles by entity id;
+  sounds/explosions/messages fire when the render clock reaches their frame.
+- 3–8 players: rotationally symmetric map (6 planets per player, arena radius 1500 + 450·N), win = hold 50 %
+  of all planets for 10 s (duel keeps 11 of 16). Teams 3–8 use recoloured copies of the blue art.
+- Online HUD: full-screen view, scoreboard, energy panel, build bar, minimap, ping.
+
+## Not yet (next steps)
+- **Client-side prediction** for your own pilot/ship (currently input → screen ≈ RTT + 117 ms). Biggest
+  feel improvement for players far from the server.
+- Binary/delta snapshots if bandwidth becomes a problem in long 8-player matches.
+- Spectators / joining a match in progress, rematch vote, kicking, room settings (map size, win share).
+- Hosted server: pick a provider (Render / Fly.io / VPS) and put its address into the Pages build default.

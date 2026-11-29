@@ -1,0 +1,87 @@
+// @ts-check
+// Wire format shared by server (encode) and browser (decode). JSON with compact arrays.
+//
+// client -> server
+//   {t:'hello', name, token?}              identify (token = rejoin after a disconnect)
+//   {t:'create'} | {t:'join', code} | {t:'leave'} | {t:'start'}
+//   {t:'in', i:[bits, sx, sy]}             input; bits: up,down,left,right,jump,shoot,menuUp,menuDown
+//   {t:'ping', c}
+// server -> client
+//   {t:'welcome', id, token}
+//   {t:'room', code, host, state, players:[{id,name,team,on}]}
+//   {t:'start', team, init}                init = static map data (see encodeInit)
+//   {t:'s', ...snapshot}                   see encodeSnapshot
+//   {t:'end', winner, stats}
+//   {t:'error', msg} | {t:'pong', c}
+import { SHIPS, BULLETS, BUILDINGS } from '../sim/data.js';
+
+export const SHIP_TYPES = Object.keys(SHIPS);
+export const BULLET_TYPES = Object.keys(BULLETS);
+export const ANIMS = ['stand', 'run', 'jump', 'drop'];
+export const STATES = ['on_planet', 'jumping', 'in_space', 'on_ship'];
+export const SNAPSHOT_EVERY = 3; // ticks (60/3 = 20 snapshots per second)
+export const VIEW_MARGIN = 700; // world px around a player's camera that we send entities for
+
+const r1 = (v) => Math.round(v * 10) / 10;
+const r0 = Math.round;
+
+/** input bits <-> object */
+export function packInput(i) {
+  const bits = (i.up ? 1 : 0) | (i.down ? 2 : 0) | (i.left ? 4 : 0) | (i.right ? 8 : 0) |
+    (i.jump ? 16 : 0) | (i.shoot ? 32 : 0) | (i.menuUp ? 64 : 0) | (i.menuDown ? 128 : 0);
+  return [bits, r1(i.sx || 0), r1(i.sy || 0)];
+}
+export function unpackInput(a) {
+  const b = (Array.isArray(a) ? a[0] : 0) | 0;
+  return {
+    up: !!(b & 1), down: !!(b & 2), left: !!(b & 4), right: !!(b & 8), jump: !!(b & 16), shoot: !!(b & 32),
+    menuUp: !!(b & 64), menuDown: !!(b & 128),
+    sx: clampAxis(a?.[1]), sy: clampAxis(a?.[2]),
+  };
+}
+const clampAxis = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(-1, Math.min(1, v)) : 0);
+
+/** @param {import('../sim/world.js').World} w */
+export function encodeInit(w) {
+  return {
+    players: w.players, W: w.W, H: w.H, winNumber: w.winNumber,
+    planets: w.planets.map((p) => [p.id, r0(p.x), r0(p.y), r1(p.size), p.frame, r0(p.angle), p.maxBuilding]),
+  };
+}
+
+/**
+ * Snapshot for one player. Entities are culled to that player's view; pilots, planet owners and a coarse
+ * ship list for the minimap are always included.
+ * @param {import('../sim/world.js').World} w
+ * @param {number} team
+ * @param {any[]} events events gathered since the previous snapshot
+ */
+export function encodeSnapshot(w, team, events) {
+  const me = w.pilots.find((p) => p.team === team);
+  const cx = me ? me.x : w.W / 2, cy = me ? me.y : w.H / 2;
+  const hw = 960 + VIEW_MARGIN, hh = 540 + VIEW_MARGIN;
+  const near = (x, y) => Math.abs(x - cx) < hw && Math.abs(y - cy) < hh;
+  return {
+    t: 's',
+    f: w.frame,
+    pl: w.pilots.map((p) => {
+      const g = w.ghostFor(p);
+      return [p.team, r1(p.x), r1(p.y), r0(p.imageAngle), p.facing, ANIMS.indexOf(p.anim), r1(p.animFrame),
+        STATES.indexOf(p.state), p.ship ? p.ship.id : 0, r0(p.res), r0(p.resMax), r1(p.resRate), p.resSupply,
+        p.resUsage, p.prodState, p.planets, p.selected, g ? [r0(g.x), r0(g.y), r0(g.angle)] : 0];
+    }),
+    sh: w.ships.filter((s) => near(s.x, s.y)).map((s) => [s.id, SHIP_TYPES.indexOf(s.def.name), s.team, r1(s.x), r1(s.y),
+      r0(s.angle), r0(s.hp), s.pilotRef ? s.pilotRef.team : 0, s.loaded]),
+    st: w.structures.filter((s) => near(s.x, s.y)).map((s) => [s.id, s.def.menu - 1, s.team, r0(s.x), r0(s.y), r0(s.angle),
+      r0(s.hp), s.active ? 1 : 0, r0(s.gunDir)]),
+    pr: w.projectiles.filter((b) => near(b.x, b.y)).map((b) => [b.id, BULLET_TYPES.indexOf(b.def.name), b.team, r1(b.x), r1(b.y),
+      r0(b.direction), r1(b.wiggle)]),
+    mm: w.ships.map((s) => [r0(s.x / 20), r0(s.y / 20), s.team]),
+    pt: w.planets.map((p) => p.team),
+    cd: w.countdown ? [w.countdown.team, w.countdown.count] : 0,
+    ev: events.filter((e) => e.type === 'message' ? e.team === team : near(e.x, e.y))
+      .map((e) => e.type === 'message' ? e : { ...e, x: r0(e.x), y: r0(e.y) }),
+  };
+}
+
+export { BUILDINGS };

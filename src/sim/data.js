@@ -16,6 +16,9 @@ export const GAME = {
   planetSpriteSize: 250,
   planetPushRange: 10, // "atmosphere"
   winNumber: 11,
+  maxPlayers: 8,
+  planetsPerPlayerRadial: 6, // 3+ players: planets per player wedge
+  winShareRadial: 0.5, // 3+ players: share of all planets needed to start the win countdown
   winCountdownSeconds: 10,
   // economy
   resStart: 100,

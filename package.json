@@ -1,0 +1,11 @@
+{
+  "name": "battlezoo",
+  "private": true,
+  "type": "module",
+  "description": "Battlezoo browser game + online server (no dependencies)",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "start": "node server/server.js",
+    "test": "node tests/sim_scenarios.mjs && node tests/server_smoke.mjs 3"
+  }
+}

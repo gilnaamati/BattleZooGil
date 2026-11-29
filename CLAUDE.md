@@ -8,4 +8,8 @@
 - Before committing: `node tests/sim_scenarios.mjs` must pass; `npx tsc -p jsconfig.json` should be clean.
 - Design docs and decisions are in `docs/` (mirrored in the claude.ai "Battlezoo" project). Record deviations
   from the original in `docs/08-port-notes.md`.
+- Online: `server/server.js` (zero-dependency, own WebSocket code in `server/ws.js`) runs the sim
+  authoritatively; wire format in `src/net/protocol.js`; client in `src/client/net.js`. Renderer draws a
+  ViewModel (`src/client/viewmodel.js`) so couch and online share drawing code. `npm test` runs both test suites.
+- Pages deploys automatically: pushing `main` triggers `.github/workflows/pages.yml` → `gh-pages`.
 - Decisions so far: players may board (and capture) enemy ships; one player per side (no shared teams).

@@ -1,0 +1,287 @@
+// @ts-check
+// Battlezoo game server: serves the static game files and runs authoritative online matches.
+//   node server/server.js            (PORT env, default 8080)
+// Players open http://<host>:PORT/ (or the GitHub Pages build with ?server=wss://<host>).
+// No npm dependencies.
+import { createServer } from 'node:http';
+import { readFile, stat } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
+import { extname, join, normalize, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { attachWebSocket } from './ws.js';
+import { World } from '../src/sim/world.js';
+import { GAME } from '../src/sim/data.js';
+import { EMPTY_INPUT } from '../src/sim/pilot.js';
+import { encodeInit, encodeSnapshot, unpackInput, SNAPSHOT_EVERY } from '../src/net/protocol.js';
+
+const ROOT = normalize(join(dirname(fileURLToPath(import.meta.url)), '..'));
+const PORT = Number(process.env.PORT || 8080);
+const TICK_MS = 1000 / 60;
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json',
+  '.png': 'image/png', '.mp3': 'audio/mpeg', '.css': 'text/css', '.md': 'text/markdown; charset=utf-8', '.ico': 'image/x-icon' };
+const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
+
+// ---------------- static files ----------------
+const http = createServer(async (req, res) => {
+  const url = new URL(req.url || '/', 'http://x');
+  if (url.pathname === '/health') {
+    res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*' });
+    res.end(JSON.stringify({ ok: true, rooms: rooms.size, players: clients.size }));
+    return;
+  }
+  let path = decodeURIComponent(url.pathname);
+  if (path.endsWith('/')) path += 'index.html';
+  const file = normalize(join(ROOT, path));
+  if (!file.startsWith(ROOT) || /[\\/]\.(git|github)/.test(file) || file.includes(`${ROOT}/legacy`) ) {
+    res.writeHead(403); res.end(); return;
+  }
+  try {
+    const s = await stat(file);
+    if (!s.isFile()) throw new Error('not a file');
+    res.writeHead(200, { 'content-type': MIME[extname(file)] || 'application/octet-stream', 'cache-control': 'no-cache' });
+    res.end(await readFile(file));
+  } catch {
+    res.writeHead(404); res.end('not found');
+  }
+});
+
+// ---------------- clients & rooms ----------------
+/** @typedef {{id:string, token:string, name:string, conn:any, room:Room|null, team:number,
+ *   input:any, latch:any, events:any[], lastSeen:number}} Client */
+/** @type {Map<string, Client>} by id */
+const clients = new Map();
+/** @type {Map<string, Client>} by token (for reconnects) */
+const byToken = new Map();
+/** @type {Map<string, Room>} */
+const rooms = new Map();
+
+const newCode = () => {
+  const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  for (;;) {
+    let c = '';
+    for (let i = 0; i < 4; i++) c += A[Math.floor(Math.random() * A.length)];
+    if (!rooms.has(c)) return c;
+  }
+};
+
+class Room {
+  constructor(code, host) {
+    this.code = code;
+    /** @type {Client[]} */
+    this.members = [];
+    this.hostId = host.id;
+    /** @type {'lobby'|'playing'|'ended'} */
+    this.state = 'lobby';
+    /** @type {World|null} */
+    this.world = null;
+    this.timer = null;
+    this.tick = 0;
+    this.emptySince = 0;
+  }
+
+  info() {
+    return {
+      t: 'room', code: this.code, host: this.hostId, state: this.state, max: GAME.maxPlayers,
+      players: this.members.map((m) => ({ id: m.id, name: m.name, team: m.team, on: !!m.conn })),
+    };
+  }
+
+  broadcast(msg) {
+    const s = JSON.stringify(msg);
+    for (const m of this.members) m.conn?.send(s);
+  }
+
+  add(c) {
+    if (this.members.includes(c)) return;
+    this.members.push(c);
+    c.room = this;
+    c.team = 0;
+    this.broadcast(this.info());
+  }
+
+  remove(c) {
+    if (this.state === 'playing') {
+      // keep the seat so the player can reconnect; their pilot just idles
+      c.input = EMPTY_INPUT;
+    } else {
+      this.members = this.members.filter((m) => m !== c);
+      c.room = null;
+    }
+    if (this.hostId === c.id) {
+      const next = this.members.find((m) => m.conn && m !== c);
+      if (next) this.hostId = next.id;
+    }
+    this.broadcast(this.info());
+  }
+
+  start() {
+    const seated = this.members.filter((m) => m.conn).slice(0, GAME.maxPlayers);
+    this.members = seated;
+    seated.forEach((m, i) => { m.team = i + 1; m.input = EMPTY_INPUT; m.latch = {}; m.events = []; });
+    this.world = new World({ players: seated.length, seed: (Math.random() * 2 ** 32) >>> 0 });
+    this.state = 'playing';
+    this.tick = 0;
+    const init = encodeInit(this.world);
+    for (const m of seated) m.conn?.send(JSON.stringify({ t: 'start', team: m.team, init }));
+    this.broadcast(this.info());
+    log(`room ${this.code}: match started with ${seated.length} players`);
+    this.loop();
+  }
+
+  loop() {
+    let next = performance.now();
+    const run = () => {
+      if (this.state !== 'playing' || !this.world) return;
+      const now = performance.now();
+      let n = 0;
+      while (now >= next && n < 6) { this.step(); next += TICK_MS; n++; }
+      if (now - next > 250) next = now; // we fell far behind (e.g. machine asleep): don't fast-forward
+      this.timer = setTimeout(run, Math.max(0, next - performance.now()));
+    };
+    run();
+  }
+
+  step() {
+    const w = /** @type {World} */ (this.world);
+    const inputs = [];
+    for (const m of this.members) {
+      const i = m.input || EMPTY_INPUT, l = m.latch || {};
+      // a key that was pressed and released between two ticks still counts for one tick
+      inputs[m.team - 1] = {
+        up: i.up || l.up, down: i.down || l.down, left: i.left || l.left, right: i.right || l.right,
+        jump: i.jump || l.jump, shoot: i.shoot || l.shoot, menuUp: i.menuUp || l.menuUp, menuDown: i.menuDown || l.menuDown,
+        sx: i.sx, sy: i.sy,
+      };
+      m.latch = {};
+    }
+    w.step(inputs);
+    for (const m of this.members) for (const e of w.events) m.events.push(e);
+    this.tick++;
+    if (this.tick % SNAPSHOT_EVERY === 0 || w.winner) {
+      for (const m of this.members) {
+        if (!m.conn) { m.events = []; continue; }
+        if (m.conn.backlog > 256 * 1024) continue; // slow connection: skip a snapshot, keep events
+        m.conn.send(JSON.stringify(encodeSnapshot(w, m.team, m.events)));
+        m.events = [];
+      }
+    }
+    if (w.winner) {
+      this.state = 'ended';
+      this.broadcast({ t: 'end', winner: w.winner, stats: w.stats, frame: w.frame });
+      log(`room ${this.code}: team ${w.winner} won after ${Math.round(w.frame / 60)}s`);
+      // back to the lobby so the same group can play again
+      this.state = 'lobby';
+      this.world = null;
+      this.members = this.members.filter((m) => m.conn);
+      this.broadcast(this.info());
+    }
+  }
+
+  stop() {
+    if (this.timer) clearTimeout(this.timer);
+    this.state = 'ended';
+    this.world = null;
+  }
+}
+
+attachWebSocket(http, '/ws', (conn) => {
+  /** @type {Client|null} */
+  let c = null;
+  conn.on('message', (raw) => {
+    let msg;
+    try { msg = JSON.parse(raw); } catch { return; }
+    if (!msg || typeof msg.t !== 'string') return;
+
+    if (msg.t === 'hello') {
+      const name = String(msg.name || 'Player').replace(/[^\p{L}\p{N} _.-]/gu, '').slice(0, 16) || 'Player';
+      const old = typeof msg.token === 'string' ? byToken.get(msg.token) : undefined;
+      if (old) {
+        c = old;
+        if (c.conn && c.conn !== conn) c.conn.close();
+        c.conn = conn;
+        c.name = name;
+      } else {
+        c = { id: randomBytes(4).toString('hex'), token: randomBytes(12).toString('hex'), name, conn, room: null, team: 0,
+          input: EMPTY_INPUT, latch: {}, events: [], lastSeen: Date.now() };
+        byToken.set(c.token, c);
+      }
+      clients.set(c.id, c);
+      conn.send(JSON.stringify({ t: 'welcome', id: c.id, token: c.token }));
+      if (c.room) {
+        const r = c.room;
+        r.broadcast(r.info());
+        if (r.state === 'playing' && r.world) conn.send(JSON.stringify({ t: 'start', team: c.team, init: encodeInit(r.world) }));
+      }
+      return;
+    }
+    if (!c) return;
+    c.lastSeen = Date.now();
+    const room = c.room;
+
+    switch (msg.t) {
+      case 'ping': conn.send(JSON.stringify({ t: 'pong', c: msg.c })); break;
+      case 'in': {
+        const i = unpackInput(msg.i);
+        c.input = i;
+        for (const k of ['up', 'down', 'left', 'right', 'jump', 'shoot', 'menuUp', 'menuDown']) if (i[k]) c.latch[k] = true;
+        break;
+      }
+      case 'create': {
+        if (room) room.remove(c);
+        const r = new Room(newCode(), c);
+        rooms.set(r.code, r);
+        r.add(c);
+        log(`room ${r.code} created by ${c.name}`);
+        break;
+      }
+      case 'join': {
+        const r = rooms.get(String(msg.code || '').toUpperCase().trim());
+        if (!r) { conn.send(JSON.stringify({ t: 'error', msg: 'No room with that code.' })); break; }
+        if (r.state === 'playing' && !r.members.includes(c)) { conn.send(JSON.stringify({ t: 'error', msg: 'That match has already started.' })); break; }
+        if (r.members.length >= GAME.maxPlayers && !r.members.includes(c)) { conn.send(JSON.stringify({ t: 'error', msg: 'Room is full (8 players).' })); break; }
+        if (room && room !== r) room.remove(c);
+        r.add(c);
+        break;
+      }
+      case 'leave': {
+        if (room) {
+          room.members = room.members.filter((m) => m !== c);
+          c.room = null;
+          if (room.hostId === c.id && room.members[0]) room.hostId = room.members[0].id;
+          room.broadcast(room.info());
+          conn.send(JSON.stringify({ t: 'room', code: null }));
+        }
+        break;
+      }
+      case 'start': {
+        if (room && room.hostId === c.id && room.state === 'lobby') room.start();
+        break;
+      }
+    }
+  });
+  conn.on('close', () => {
+    if (!c) return;
+    c.conn = null;
+    clients.delete(c.id);
+    c.room?.remove(c);
+  });
+});
+
+// housekeeping: drop rooms nobody is connected to
+setInterval(() => {
+  const now = Date.now();
+  for (const [code, r] of rooms) {
+    const anyone = r.members.some((m) => m.conn);
+    if (anyone) { r.emptySince = 0; continue; }
+    if (!r.emptySince) r.emptySince = now;
+    if (now - r.emptySince > 120_000) {
+      r.stop();
+      for (const m of r.members) { m.room = null; byToken.delete(m.token); }
+      rooms.delete(code);
+      log(`room ${code} closed (empty)`);
+    }
+  }
+  for (const [tok, c] of byToken) if (!c.conn && !c.room && now - c.lastSeen > 600_000) byToken.delete(tok);
+}, 10_000);
+
+http.listen(PORT, () => log(`Battlezoo server on http://localhost:${PORT}  (WebSocket at /ws)`));

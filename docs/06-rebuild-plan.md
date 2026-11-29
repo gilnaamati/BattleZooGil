@@ -11,10 +11,10 @@ Estimates are focused developer-days (one experienced dev, AI-assisted). Calenda
 | 4. Boarding & orders | Pilot ↔ ship, follow/free orders | 2–3 |
 | 5. Couch 2P parity | Split screen, keyboard + gamepad mapping, HUD/dashboard, minimap, ownership, win countdown, sounds, menus | 4–6 |
 | **Milestone A: couch game playable in browser** | | **≈ 21–31** — ✅ first playable done 29 Nov 2026 |
-| 6. Online 1v1 | Server, input protocol, snapshots, interpolation, prediction, lobby/room codes | 8–12 |
-| 7. up to 8 players (FFA) | N-player map gen, identity split, team ownership/win, colours, balance passes | 6–10 |
+| 6. Online 1v1 | Server, input protocol, snapshots, interpolation, prediction, lobby/room codes | 8–12 — ✅ v1 done 29 Nov (no prediction yet) |
+| 7. up to 8 players (FFA) ✅ v1 done | N-player map gen, identity split, team ownership/win, colours, balance passes | 6–10 |
 | 8. Hardening | Reconnect, latency testing, entity caps, iPad/touch-free gamepad checks, deploy | 4–7 |
-| **Milestone B: online 2–8 players with teams** | | **≈ +18–29** |
+| **Milestone B: online 2–8 players (FFA)** | | **≈ +18–29** — playable v1; needs hosting, prediction, playtests |
 | Polish (optional) | Art upscaling, new menus, stats screen, sound mix, bots | open |
 
 **Total ≈ 40–60 dev-days** to an online 8-player beta.

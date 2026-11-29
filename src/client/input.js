@@ -22,6 +22,7 @@ const pressedOnce = new Set();
 
 export function initInput() {
   addEventListener('keydown', (e) => {
+    if (typing()) return;
     if (!held.has(e.code)) { pressedOnce.add(e.code); tapped.add(e.code); }
     held.add(e.code);
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Backquote'].includes(e.code)) e.preventDefault();
@@ -90,4 +91,20 @@ export function readPlayer(player) {
     if (Math.hypot(s[0], s[1]) > 0.5) { inp.sx = s[0]; inp.sy = s[1]; }
   }
   return inp;
+}
+
+/** Online: one player may use either key set and the first gamepad. */
+export function readAny() {
+  const a = readPlayer(0), b = readPlayer(1);
+  return {
+    up: a.up || b.up, down: a.down || b.down, left: a.left || b.left, right: a.right || b.right,
+    jump: a.jump || b.jump, shoot: a.shoot || b.shoot, menuUp: a.menuUp || b.menuUp, menuDown: a.menuDown || b.menuDown,
+    sx: a.sx || b.sx, sy: a.sy || b.sy,
+  };
+}
+
+/** true while a text field has focus (so typing a name doesn't move the bunny) */
+export function typing() {
+  const el = document.activeElement;
+  return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA');
 }

@@ -72,7 +72,7 @@ export class Ship {
       }
     }
     const m = GAME.roomMinWrap;
-    if (this.x < -m || this.x > GAME.arenaWidth + m || this.y < -m || this.y > GAME.arenaHeight + m) this.hp = -100;
+    if (this.x < -m || this.x > world.W + m || this.y < -m || this.y > world.H + m) this.hp = -100;
   }
 
   /** Alarms (fire / patrol / carrier build / lifespan). */
@@ -157,13 +157,13 @@ export class Ship {
   aiPatrol(world) {
     if (this.xPatrol === 0 && this.yPatrol === 0) {
       let origin = this.creator && !this.creator.dead ? this.creator : this;
-      if (origin.x >= GAME.arenaWidth || origin.x <= 0 || origin.y >= GAME.arenaHeight || origin.y <= 0) origin = this;
+      if (origin.x >= world.W || origin.x <= 0 || origin.y >= world.H || origin.y <= 0) origin = this;
       for (let i = 0; i < 5; i++) {
         const a = world.rng.random(360);
         const d = world.rng.random(this.def.patrolRange);
         this.xPatrol = origin.x + ldx(d, a);
         this.yPatrol = origin.y + ldy(d, a);
-        if (this.xPatrol > 0 && this.xPatrol < GAME.arenaWidth && this.yPatrol > 0 && this.yPatrol < GAME.arenaHeight) break;
+        if (this.xPatrol > 0 && this.xPatrol < world.W && this.yPatrol > 0 && this.yPatrol < world.H) break;
       }
     }
     const { diff, dist } = this.steerTo(this.xPatrol, this.yPatrol, this.def.turnAccel);

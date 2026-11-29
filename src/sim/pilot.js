@@ -237,9 +237,9 @@ export class Pilot {
     // keep pilots inside a generous play area (legacy used move_wrap, which teleported them)
     const m = 400;
     if (this.x < -m) { this.x = -m; this.hspeed = Math.abs(this.hspeed); }
-    if (this.x > GAME.arenaWidth + m) { this.x = GAME.arenaWidth + m; this.hspeed = -Math.abs(this.hspeed); }
+    if (this.x > world.W + m) { this.x = world.W + m; this.hspeed = -Math.abs(this.hspeed); }
     if (this.y < -m) { this.y = -m; this.vspeed = Math.abs(this.vspeed); }
-    if (this.y > GAME.arenaHeight + m) { this.y = GAME.arenaHeight + m; this.vspeed = -Math.abs(this.vspeed); }
+    if (this.y > world.H + m) { this.y = world.H + m; this.vspeed = -Math.abs(this.vspeed); }
 
     // animation state (determine_animation_pilot)
     const prevAnim = this.anim;
