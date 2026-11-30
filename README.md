@@ -20,7 +20,8 @@ animal-ship factories and fight for control of the map. Hold the majority of the
 | Build / shoot | F or 1 | L or Enter | X, RB or RT |
 | Grab a ship (in space) | hold W | hold ↑ | Y / stick up |
 
-Online you can use either key set. Esc / P / Start = pause (online: menu) · M = mute.
+**Online:** arrows move / steer / choose, **Z** = jump (leave a ship), **X** = build / shoot. The on-screen key guide
+shows what each key does right now. Esc / P / Start = pause (online: menu) · M = mute.
 
 **How to play:** build a **power generator** first (factories cost upkeep; without enough generators production
 slows or stops). Factories spawn AI ships that patrol and attack. Jump into space and hold Up near any ship —

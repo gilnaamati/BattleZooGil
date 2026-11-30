@@ -1,13 +1,14 @@
 // @ts-check
 // The renderer draws a "view model": plain objects with only what's needed on screen.
 // Local (couch) games build it straight from the World; online games build it from snapshots.
+import { clocksFor } from '../net/protocol.js';
 
 /**
  * @typedef {{x:number,y:number,size:number,frame:number,angle:number,team:number}} VPlanet
  * @typedef {{team:number,name?:string,x:number,y:number,imageAngle:number,facing:number,anim:string,animFrame:number,
  *   state:string,onShip:boolean,res:number,resMax:number,resRate:number,resSupply:number,resUsage:number,
  *   prodState:number,planets:number,selected:number,ghost:{x:number,y:number,angle:number}|null,
- *   ship?:{name:string,hp:number}|null}} VPilot
+ *   ship?:{name:string,hp:number}|null, clocks?:{p:number,n:number}[]}} VPilot
  * @typedef {{id:number,def:any,team:number,x:number,y:number,angle:number,hp:number,pilotTeam:number,loaded:number}} VShip
  * @typedef {{def:any,team:number,x:number,y:number,angle:number,hp:number,active:boolean,gunDir:number}} VStructure
  * @typedef {{def:any,team:number,x:number,y:number,direction:number,wiggle:number}} VProjectile
@@ -26,6 +27,7 @@ export function fromWorld(w) {
       state: p.state, onShip: !!p.ship, res: p.res, resMax: p.resMax, resRate: p.resRate, resSupply: p.resSupply,
       resUsage: p.resUsage, prodState: p.prodState, planets: p.planets, selected: p.selected, ghost: w.ghostFor(p),
       ship: p.ship ? { name: p.ship.def.name, hp: p.ship.hp } : null,
+      clocks: clocksFor(w, p.team),
     })),
     ships: w.ships.map((s) => ({ id: s.id, def: s.def, team: s.team, x: s.x, y: s.y, angle: s.angle, hp: s.hp,
       pilotTeam: s.pilotRef ? s.pilotRef.team : 0, loaded: s.loaded })),

@@ -78,10 +78,20 @@ export function encodeSnapshot(w, team, events) {
       r0(b.direction), r1(b.wiggle)]),
     mm: w.ships.map((s) => [r0(s.x / 20), r0(s.y / 20), s.team]),
     pt: w.planets.map((p) => p.team),
+    ck: clocksFor(w, team).map((c) => [Math.round(c.p * 1000) / 1000, c.n]),
     cd: w.countdown ? [w.countdown.team, w.countdown.count] : 0,
     ev: events.filter((e) => e.type === 'message' ? e.team === team : near(e.x, e.y))
       .map((e) => e.type === 'message' ? e : { ...e, x: r0(e.x), y: r0(e.y) }),
   };
+}
+
+/** Production clock progress + building count per building type (menu order) for one team. */
+export function clocksFor(w, team) {
+  const clocks = w.clocks[team] || {};
+  return BUILDINGS.map((b) => ({
+    p: clocks[b.name] ?? 0,
+    n: w.structures.reduce((k, s) => k + (s.team === team && s.def.name === b.name && !s.dead ? 1 : 0), 0),
+  }));
 }
 
 export { BUILDINGS };

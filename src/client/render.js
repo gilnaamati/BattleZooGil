@@ -353,11 +353,14 @@ export function renderCouch(ctx, vm) {
   drawDashboard(ctx, vm);
 }
 
-// ---------- online: full screen + compact HUD ----------
-const PROD_TEXT = [['FULL PRODUCTION', UI_GREEN], ['LOW PRODUCTION', '#ffd21e'], ['NO PRODUCTION', UI_RED]];
+// ---------- online: full screen + HUD ----------
+// Layout: scoreboard top-left · minimap bottom-left · key guide bottom-centre ·
+// build menu + energy bars on the right · energy numbers bottom-right.
+const PROD_TEXT = [['FULL PRODUCTION', UI_GREEN], ['HALF PRODUCTION', '#ffd21e'], ['NO PRODUCTION', UI_RED]];
+const CLOCK_COLORS = ['#3cdc3c', '#ffd21e', '#e02424'];
 
-function panel(ctx, x, y, w, h) {
-  ctx.fillStyle = 'rgba(6,8,20,0.78)';
+function panel(ctx, x, y, w, h, alpha = 0.78) {
+  ctx.fillStyle = `rgba(6,8,20,${alpha})`;
   ctx.strokeStyle = 'rgba(140,160,220,0.35)';
   ctx.lineWidth = 2;
   ctx.beginPath();
@@ -365,9 +368,96 @@ function panel(ctx, x, y, w, h) {
   ctx.fill(); ctx.stroke();
 }
 
+/** small lightning-bolt "power" icon, (x,y) = top-left, h = height */
+function bolt(ctx, x, y, h, color) {
+  const s = h / 16;
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(x + 6 * s, y);
+  ctx.lineTo(x + 1 * s, y + 9 * s);
+  ctx.lineTo(x + 5 * s, y + 9 * s);
+  ctx.lineTo(x + 3 * s, y + 16 * s);
+  ctx.lineTo(x + 10 * s, y + 6 * s);
+  ctx.lineTo(x + 6 * s, y + 6 * s);
+  ctx.lineTo(x + 8 * s, y);
+  ctx.closePath();
+  ctx.fill();
+}
+
+/** the round unit icons from the left side of the original couch dashboard (spr_gui), one per building row */
+function guiIcon(ctx, i, x, y, size) {
+  const g = SPRITES.spr_gui;
+  if (!g) return;
+  ctx.drawImage(g.img, 36, 795 + i * 46 - 20, 40, 40, x, y, size, size);
+}
+
+/** text followed by inline pieces; returns the x after drawing */
+function textW(ctx, str, x, y, size, color) {
+  text(ctx, str, x, y, size, color);
+  return x + ctx.measureText(str).width;
+}
+
+/** seconds per production cycle for a building (null = no clock) */
+function cycleSeconds(b) {
+  if (b.buildUnit) return b.buildTime / 60;
+  if (b.isGun) return b.fireRate / 60;
+  return null;
+}
+
+const short = (b) => b.label.toLowerCase().replace(' factory', '').replace('power ', '');
+
+/** what each key does right now, from the player's situation */
+function keyActions(vm, mine) {
+  const B = BUILDINGS;
+  const none = '—';
+  if (mine.onShip) {
+    return { up: 'thrust', down: 'reverse', left: 'turn left', right: 'turn right', x: 'fire', z: 'jump out of ship' };
+  }
+  if (mine.state === 'on_planet') {
+    const cur = B[mine.selected - 1];
+    const prev = B[(mine.selected + B.length - 2) % B.length], next = B[mine.selected % B.length];
+    let x;
+    if (mine.ghost) x = `build ${short(cur)}`;
+    else if (mine.res < cur.cost) x = `build — need ${cur.cost} energy`;
+    else x = 'build — no room here, walk on';
+    return { up: `select: ${short(prev)}`, down: `select: ${short(next)}`, left: 'walk left', right: 'walk right', x, z: 'jump (hold = higher)' };
+  }
+  if (mine.state === 'jumping') {
+    return { up: none, down: none, left: 'steer left', right: 'steer right', x: none, z: 'hold to fly higher' };
+  }
+  // drifting in space
+  let near = false;
+  for (const s of vm.ships) if (Math.hypot(s.x - mine.x, s.y - mine.y) < GAME.shipPickupRadius + s.def.radius && !s.pilotTeam) near = true;
+  return { up: near ? 'grab this ship' : 'hold: call your ships', down: none, left: 'drift left', right: 'drift right', x: none, z: none };
+}
+
+function keyCap(ctx, x, y, label, lit, color) {
+  ctx.fillStyle = lit ? color : 'rgba(30,36,64,0.95)';
+  ctx.strokeStyle = lit ? '#fff' : 'rgba(150,170,230,0.6)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(x, y, 38, 38, 7); else ctx.rect(x, y, 38, 38);
+  ctx.fill(); ctx.stroke();
+  text(ctx, label, x + 19, y + 20, 20, lit ? '#000' : '#fff', 'center', 'middle');
+}
+
+function drawKeyGuide(ctx, vm, mine, held, me) {
+  const acts = keyActions(vm, mine);
+  const rows = [['up', '↑'], ['down', '↓'], ['left', '←'], ['right', '→'], ['z', 'Z'], ['x', 'X']];
+  const x0 = 476, y0 = H - 168, colW = 410;
+  panel(ctx, x0 - 14, y0 - 12, colW * 2 + 20, 162, 0.72);
+  rows.forEach(([k, cap], i) => {
+    const col = i < 3 ? 0 : 1, row = i % 3;
+    const x = x0 + col * colW, y = y0 + row * 48;
+    keyCap(ctx, x, y, cap, !!held[k], colorOf(me));
+    const a = acts[k];
+    text(ctx, a, x + 50, y + 20, 18, a === '—' ? '#556' : held[k] ? '#fff' : '#cdd', 'left', 'middle');
+  });
+}
+
 /**
  * @param {CanvasRenderingContext2D} ctx @param {ViewModel} vm @param {number} me my team
- * @param {{ping?:number, names?:Record<number,string>, connected?:Record<number,boolean>}} extra
+ * @param {{ping?:number, names?:Record<number,string>, connected?:Record<number,boolean>, held?:Record<string,boolean>}} extra
  */
 export function renderOnline(ctx, vm, me, extra = {}) {
   ctx.clearRect(0, 0, W, H);
@@ -375,7 +465,7 @@ export function renderOnline(ctx, vm, me, extra = {}) {
   if (!mine) return;
   drawView(ctx, vm, mine, { x: 0, y: 0, w: W, h: H, anchorY: 470 });
 
-  // scoreboard
+  // scoreboard (top-left)
   const rows = [...vm.pilots].sort((a, b) => b.planets - a.planets);
   panel(ctx, 16, 16, 330, 54 + rows.length * 30);
   text(ctx, `Hold ${vm.winNumber} of ${vm.planets.length} planets`, 30, 28, 18, '#bbb');
@@ -387,42 +477,117 @@ export function renderOnline(ctx, vm, me, extra = {}) {
     text(ctx, nm.slice(0, 18), 56, y, 20, p.team === me ? '#fff' : '#ccc');
     text(ctx, String(p.planets), 330, y, 22, colorOf(p.team), 'right');
   });
-  if (extra.ping !== undefined) text(ctx, `${extra.ping} ms`, W - 20, 20, 16, '#888', 'right');
+  if (extra.ping !== undefined) text(ctx, `${extra.ping} ms`, 360, 20, 16, '#888', 'left');
 
-  // energy panel
-  panel(ctx, 16, H - 170, 300, 154);
-  text(ctx, 'ENERGY', 32, H - 158, 16, '#aaa');
-  text(ctx, String(Math.round(mine.res)), 32, H - 138, 54, '#fff');
-  text(ctx, `/ ${Math.round(mine.resMax)}`, 300, H - 116, 20, '#aaa', 'right');
-  text(ctx, `${mine.resRate >= 0 ? '+' : ''}${mine.resRate.toFixed(1)} / s`, 32, H - 76, 22, mine.resRate >= 0 ? UI_GREEN : UI_RED);
-  const [pt, pc] = PROD_TEXT[mine.prodState] || PROD_TEXT[0];
-  text(ctx, pt, 32, H - 44, 18, pc);
-
-  // build bar
-  const bw = 150, gap = 8, bx0 = 340, by = H - 140;
-  BUILDINGS.forEach((b, i) => {
-    const x = bx0 + i * (bw + gap);
-    const sel = mine.selected === i + 1;
-    panel(ctx, x, by, bw, 124);
-    if (sel) { ctx.strokeStyle = colorOf(me); ctx.lineWidth = 4; ctx.strokeRect(x + 2, by + 2, bw - 4, 120); }
-    const afford = mine.res >= b.cost;
-    unit(ctx, b.sprite, me, x + 52, by + 58, 0.9, 0.9, 90, afford ? 1 : 0.35);
-    text(ctx, b.label.replace(' factory', '').replace('Power ', ''), x + bw / 2, by + 96, 14, afford ? '#fff' : '#777', 'center');
-    text(ctx, String(b.cost), x + bw - 10, by + 10, 18, afford ? '#fff' : '#f66', 'right');
-    text(ctx, i === 0 ? `+${b.supply}` : b.supply ? String(b.supply) : '', x + bw - 10, by + 32, 14, i === 0 ? UI_GREEN : UI_RED, 'right');
-    text(ctx, String(i + 1), x + 10, by + 8, 14, '#666');
+  // ---- right side: energy bars (far right) and build menu (left of them)
+  // vertical space: menu rows + bars from the top down to the energy panel at the bottom
+  const top = 20, energyH = 120, energyY = H - 16 - energyH;
+  const rowH = Math.floor((energyY - 10 - top) / 6) - 4;
+  const columnH = 6 * (rowH + 4) - 4;
+  const barsH = columnH - 70;
+  const production = Math.max(0, mine.resSupply + 1);
+  const consumption = Math.max(0, production - mine.resRate);
+  const rateScale = Math.max(20, production, consumption) * 1.1;
+  const bars = [
+    { v: production / rateScale, c: UI_GREEN, label: `+${production.toFixed(0)}`, sub: '/s' },
+    { v: consumption / rateScale, c: UI_RED, label: `-${consumption.toFixed(consumption % 1 ? 1 : 0)}`, sub: '/s' },
+    { v: mine.res / GAME.resMaxMax, c: '#ffffff', label: String(Math.round(mine.res)), sub: 'now' },
+    { v: mine.resMax / GAME.resMaxMax, c: '#8a8a8a', label: String(Math.round(mine.resMax)), sub: 'max' },
+  ];
+  const bw = 16, bgap = 26, bx0 = W - 20 - bars.length * bw - (bars.length - 1) * bgap - 12;
+  panel(ctx, bx0 - 14, top, W - 20 - bx0 + 14, columnH);
+  bars.forEach((b, i) => {
+    const x = bx0 + i * (bw + bgap), y = top + 16, h = barsH - 10;
+    ctx.fillStyle = 'rgba(255,255,255,0.08)';
+    ctx.fillRect(x, y, bw, h);
+    const fh = Math.max(0, Math.min(1, b.v)) * h;
+    ctx.fillStyle = b.c;
+    ctx.fillRect(x, y + h - fh, bw, fh);
+    text(ctx, b.label, x + bw / 2, y + h + 8, 15, b.c, 'center');
+    text(ctx, b.sub, x + bw / 2, y + h + 26, 12, '#888', 'center');
   });
-  text(ctx, 'up/down: choose · shoot: build', bx0, by - 24, 14, '#888');
+  // the white "now" bar is drawn over a faint marker of the max so it is easy to compare
+  {
+    const i = 2, x = bx0 + i * (bw + bgap), y = top + 16, h = barsH - 10;
+    const my = y + h - Math.min(1, mine.resMax / GAME.resMaxMax) * h;
+    ctx.fillStyle = '#8a8a8a'; ctx.fillRect(x - 3, my - 1, bw + 6, 2);
+  }
 
-  // minimap (keep the arena's aspect ratio)
-  const mmW = vm.players > 2 ? 300 : 480, mmH = Math.round(mmW * vm.H / vm.W);
-  const mm = { x: W - mmW - 20, y: H - mmH - 20, w: mmW, h: mmH };
+  // build menu
+  const mw = 330, mx = bx0 - 14 - 12 - mw, my0 = top;
+  const prodColor = CLOCK_COLORS[mine.prodState] || CLOCK_COLORS[0];
+  BUILDINGS.forEach((b, i) => {
+    const y = my0 + i * (rowH + 4);
+    const sel = mine.selected === i + 1;
+    const afford = mine.res >= b.cost;
+    const clock = mine.clocks?.[i];
+    panel(ctx, mx, y, mw, rowH, sel ? 0.9 : 0.72);
+    if (sel) {
+      ctx.strokeStyle = colorOf(me); ctx.lineWidth = 4;
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(mx + 2, y + 2, mw - 4, rowH - 4, 9); else ctx.rect(mx + 2, y + 2, mw - 4, rowH - 4);
+      ctx.stroke();
+    }
+    const yo = Math.max(0, (rowH - 112) / 2);
+    unit(ctx, b.sprite, me, mx + 42, y + rowH / 2 + 24, 0.8, 0.8, 90, afford ? 1 : 0.4);
+    text(ctx, b.label, mx + 84, y + 12 + yo, 18, afford ? '#fff' : '#889');
+    // cost: "-20 ⚡"
+    let x = textW(ctx, `-${b.cost}`, mx + 84, y + 40 + yo, 18, afford ? '#fff' : '#ff6b6b');
+    bolt(ctx, x + 4, y + 41 + yo, 16, '#ffd21e');
+    // upkeep / income per second: "+3 ⚡/s" or "-4 ⚡/s"
+    if (b.supply) {
+      const c = b.supply > 0 ? UI_GREEN : UI_RED;
+      x = textW(ctx, (b.supply > 0 ? '+' : '') + b.supply, x + 34, y + 40 + yo, 18, c);
+      bolt(ctx, x + 3, y + 41 + yo, 16, c);
+      text(ctx, '/s', x + 16, y + 40 + yo, 18, c);
+    }
+    // production time: icon + "3.0s"
+    const secs = cycleSeconds(b);
+    if (secs !== null) {
+      guiIcon(ctx, i, mx + 84, y + 68 + yo, 30);
+      text(ctx, `${secs.toFixed(1)}s`, mx + 120, y + 74 + yo, 18, '#9cf');
+      if (b.isGun) text(ctx, 'per shot', mx + 180, y + 76 + yo, 14, '#789');
+    }
+    // production clock (inside the box, right edge) once at least one is built
+    if (clock && clock.n > 0 && secs !== null) {
+      const cx = mx + mw - 22, cy = y + 10, ch = rowH - 20;
+      ctx.fillStyle = 'rgba(255,255,255,0.1)';
+      ctx.fillRect(cx, cy, 10, ch);
+      ctx.fillStyle = prodColor;
+      const fh = Math.max(0, Math.min(1, clock.p)) * ch;
+      ctx.fillRect(cx, cy + ch - fh, 10, fh);
+      text(ctx, `×${clock.n}`, cx - 8, y + rowH - 26, 15, '#fff', 'right');
+    } else if (clock && clock.n > 0) {
+      text(ctx, `×${clock.n}`, mx + mw - 14, y + rowH - 26, 15, '#fff', 'right');
+    }
+  });
+
+  // energy numbers (bottom-right, under the menu and bars)
+  const ey = energyY, ex = mx, ew = W - 20 - mx;
+  panel(ctx, ex, ey, ew, energyH);
+  text(ctx, 'ENERGY', ex + 16, ey + 12, 16, '#aaa');
+  bolt(ctx, ex + 16, ey + 40, 40, '#ffd21e');
+  let x = textW(ctx, String(Math.round(mine.res)), ex + 46, ey + 34, 50, '#fff');
+  text(ctx, ` / ${Math.round(mine.resMax)}`, x, ey + 54, 22, '#8a8a8a');
+  const rc = mine.resRate >= 0 ? UI_GREEN : UI_RED;
+  x = textW(ctx, `${mine.resRate >= 0 ? '+' : ''}${mine.resRate.toFixed(1)}`, ex + ew - 190, ey + 40, 26, rc);
+  bolt(ctx, x + 4, ey + 44, 20, rc);
+  text(ctx, '/s', x + 18, ey + 40, 26, rc);
+  const [pt, pc] = PROD_TEXT[mine.prodState] || PROD_TEXT[0];
+  text(ctx, pt, ex + ew - 16, ey + 12, 15, pc, 'right');
+
+  // minimap (bottom-left, keeps the arena's aspect ratio)
+  const mmW = vm.players > 2 ? 300 : 420, mmH = Math.round(mmW * vm.H / vm.W);
+  const mm = { x: 22, y: H - mmH - 22, w: mmW, h: mmH };
   panel(ctx, mm.x - 6, mm.y - 6, mm.w + 12, mm.h + 12);
   drawMinimap(ctx, vm, mm, me);
 
-  drawMessage(ctx, me, W / 2, 140);
-  if (mine.ship) text(ctx, `${mine.ship.name.replace('_', ' ').toUpperCase()}  HP ${Math.ceil(mine.ship.hp)}`, W / 2, 180, 20, colorOf(me), 'center', 'middle');
-  if (vm.countdown) text(ctx, String(vm.countdown.count), W / 2, 330, 160, colorOf(vm.countdown.team), 'center', 'middle');
+  // key guide (bottom-centre)
+  drawKeyGuide(ctx, vm, mine, extra.held || {}, me);
+
+  drawMessage(ctx, me, 800, 140);
+  if (mine.ship) text(ctx, `${mine.ship.name.replace('_', ' ').toUpperCase()}  HP ${Math.ceil(mine.ship.hp)}`, 800, 180, 20, colorOf(me), 'center', 'middle');
+  if (vm.countdown) text(ctx, String(vm.countdown.count), 800, 330, 160, colorOf(vm.countdown.team), 'center', 'middle');
 }
 
 export { colorOf };

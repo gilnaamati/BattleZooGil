@@ -42,9 +42,16 @@ export class World {
     this.countdown = null;
     /** @type {number} 0 = still playing */
     this.winner = 0;
+    /**
+     * Production clocks: clocks[team][buildingName] = progress 0..1. All buildings of one type owned by a
+     * team produce together when their clock fills (factories spawn a ship, towers fire).
+     * @type {Record<number, Record<string, number>>}
+     */
+    this.clocks = {};
     /** @type {Record<number, {shipsBuilt:number, shipsLost:number, buildingsBuilt:number, buildingsLost:number}>} */
     this.stats = {};
     for (let t = 1; t <= players; t++) {
+      this.clocks[t] = {};
       this.stats[t] = { shipsBuilt: 0, shipsLost: 0, buildingsBuilt: 0, buildingsLost: 0 };
       const sp = map.spawns[t - 1];
       this.pilots.push(new Pilot(this._id++, t, sp.x, sp.y));
@@ -77,6 +84,7 @@ export class World {
     // ---- alarms
     for (const s of this.ships) s.alarms(this);
     for (const s of this.structures) s.alarms(this);
+    this.tickProduction();
 
     // ---- step + motion
     for (const p of this.pilots) p.step(this);
@@ -94,6 +102,37 @@ export class World {
     this.structures = this.structures.filter((s) => !s.dead);
     this.projectiles = this.projectiles.filter((p) => !p.dead);
     this.blasts = this.blasts.filter((b) => !b.dead);
+  }
+
+  /** Seconds-per-cycle of a building type (null if it has no production clock). */
+  static cycleFrames(def) {
+    if (def.buildUnit) return def.buildTime;
+    if (def.isGun) return def.fireRate;
+    return null;
+  }
+
+  tickProduction() {
+    for (const p of this.pilots) {
+      const clocks = this.clocks[p.team];
+      /** @type {Record<string, import('./structure.js').Structure[]>} */
+      const byType = {};
+      for (const s of this.structures) {
+        if (s.team !== p.team || s.dead) continue;
+        (byType[s.def.name] ||= []).push(s);
+      }
+      for (const name of Object.keys(clocks)) if (!byType[name]) delete clocks[name]; // last one gone: reset
+      for (const [name, list] of Object.entries(byType)) {
+        const frames = World.cycleFrames(list[0].def);
+        if (!frames) continue;
+        if (!(name in clocks)) clocks[name] = 0; // clock starts when the first building of a type appears
+        if (p.prodState === 2) continue; // no production: frozen
+        clocks[name] += 1 / (frames * p.prodFactor); // half production: half speed
+        if (clocks[name] >= 1) {
+          clocks[name] -= 1;
+          for (const s of list) s.produce(this);
+        }
+      }
+    }
   }
 
   // ---------------- queries ----------------

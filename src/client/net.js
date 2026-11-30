@@ -11,6 +11,11 @@ export const PUBLIC_SERVER = 'wss://battlezoo.onrender.com/ws';
 const INTERP_FRAMES = 7; // render ~117 ms behind the newest server state (snapshots come every 3 frames)
 
 const lerp = (a, b, t) => a + (b - a) * t;
+/** interpolate production clocks; a wrap-around (cycle completed) jumps instead of running backwards */
+const clockLerp = (ca, cb, t) => cb.map((c, i) => {
+  const p0 = ca[i] ? ca[i][0] : c[0];
+  return { p: c[0] >= p0 ? lerp(p0, c[0], t) : c[0], n: c[1] };
+});
 const lerpAngle = (a, b, t) => { let d = ((b - a) % 360 + 540) % 360 - 180; return a + d * t; };
 
 /** Work out the WebSocket URL: ?server=..., saved setting, or the page's own host. */
@@ -137,7 +142,7 @@ export class NetClient {
     this.offset = Number.isNaN(this.offset) ? sample : this.offset + (sample - this.offset) * 0.05;
     if (sample > this.offset) this.offset += (sample - this.offset) * 0.3; // snapshots arriving "early" pull the clock forward faster
     const byId = (arr) => { const o = new Map(); for (const e of arr) o.set(e[0], e); return o; };
-    this.snaps.push({ f: m.f, pl: m.pl, sh: byId(m.sh), st: m.st, pr: byId(m.pr), mm: m.mm, pt: m.pt, cd: m.cd });
+    this.snaps.push({ f: m.f, pl: m.pl, sh: byId(m.sh), st: m.st, pr: byId(m.pr), mm: m.mm, pt: m.pt, cd: m.cd, ck: m.ck || [] });
     while (this.snaps.length > 30) this.snaps.shift();
     for (const e of m.ev) this.pendingEvents.push({ f: m.f, e });
   }
@@ -182,6 +187,7 @@ export class NetClient {
         res: q[9], resMax: q[10], resRate: q[11], resSupply: q[12], resUsage: q[13], prodState: q[14], planets: q[15],
         selected: q[16], ghost: g ? { x: g[0], y: g[1], angle: g[2] } : null,
         ship: shipRow ? { name: SHIP_TYPES[shipRow[1]], hp: shipRow[6] } : null,
+        clocks: q[0] === this.team ? clockLerp(a.ck, b.ck, t) : undefined,
       };
     });
     const ships = [];

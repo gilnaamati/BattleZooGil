@@ -44,7 +44,9 @@ Region: one EU server is fine to start.
   sounds/explosions/messages fire when the render clock reaches their frame.
 - 3–8 players: rotationally symmetric map (6 planets per player, arena radius 1500 + 450·N), win = hold 50 %
   of all planets for 10 s (duel keeps 11 of 16). Teams 3–8 use recoloured copies of the blue art.
-- Online HUD: full-screen view, scoreboard, energy panel, build bar, minimap, ping.
+- Online HUD (30 Nov): arrows + Z/X; live key guide (keys light up, labels follow your situation); build menu on
+  the right with cost / upkeep / cycle time and a per-type production clock bar; energy bars (production green,
+  consumption red, reserves white, max grey) at the far right; energy numbers bottom-right; minimap bottom-left.
 
 ## Not yet (next steps)
 - **Client-side prediction** for your own pilot/ship (currently input → screen ≈ RTT + 117 ms). Biggest

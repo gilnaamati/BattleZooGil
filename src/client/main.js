@@ -4,7 +4,7 @@
 import { World } from '../sim/world.js';
 import { GAME } from '../sim/data.js';
 import { loadAssets, drawSprite } from './assets.js';
-import { initInput, readPlayer, readAny, keyPressed, clearPressed, gamepads, padPressedAny, latchPads, endTick, typing } from './input.js';
+import { initInput, readPlayer, readOnline, heldKeys, keyPressed, clearPressed, gamepads, padPressedAny, latchPads, endTick, typing } from './input.js';
 import { renderCouch, renderOnline, addEffects, addMessages, stepEffects, clearEffects, text as drawText, W, H, COLORS, TEAM_NAMES } from './render.js';
 import { fromWorld } from './viewmodel.js';
 import { unlockAudio, play, toggleMute } from './audio.js';
@@ -188,7 +188,7 @@ function update() {
       $('online').classList.add('show');
       refreshOnlineUi();
     }
-    net.sendInput(onlineMenu ? { up: false, down: false, left: false, right: false, jump: false, shoot: false, sx: 0, sy: 0 } : readAny());
+    net.sendInput(onlineMenu ? { up: false, down: false, left: false, right: false, jump: false, shoot: false, sx: 0, sy: 0 } : readOnline());
     endTick();
     stepEffects();
     if (net.end && (confirm || performance.now() - endShownAt > 8000)) {
@@ -232,6 +232,7 @@ function drawTitle() {
     drawText(ctx, (sel ? '▶ ' : '  ') + m.label, 960, m.y, 38, sel ? '#fff' : '#889', 'center', 'middle');
   });
   drawText(ctx, 'P1: WASD · Space jump · F build/shoot      P2: arrows · K jump · L build/shoot', 960, 800, 22, '#ccc', 'center', 'middle');
+  drawText(ctx, 'Online: arrows move/steer/choose · Z jump · X build/shoot', 960, 760, 22, '#ffd21e', 'center', 'middle');
   drawText(ctx, 'Gamepad: stick move/steer · A jump · X build/shoot · d-pad menu · Y grab ship', 960, 840, 20, '#9cf', 'center', 'middle');
   drawText(ctx, 'Build a power generator first · hold W/↑ in space to grab any ship (enemy ships get captured)', 960, 880, 20, '#9a9', 'center', 'middle');
   const pads = gamepads().length;
@@ -291,7 +292,7 @@ function draw() {
       playSounds(events, me ? [me] : vm.pilots);
       const names = {}, connected = {};
       for (const p of net.room?.players || []) if (p.team) { names[p.team] = p.name; connected[p.team] = p.on; }
-      renderOnline(ctx, vm, net.team, { ping: net.ping, names, connected });
+      renderOnline(ctx, vm, net.team, { ping: net.ping, names, connected, held: heldKeys() });
     } else {
       drawBackdrop();
       drawText(ctx, 'Waiting for the server…', 960, 540, 40, '#fff', 'center', 'middle');

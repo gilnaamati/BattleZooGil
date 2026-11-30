@@ -57,6 +57,23 @@ for (let i = 0; i < 4; i++) w.spawnShip('bird_ship', 1, target.x - 900, target.y
 for (let i = 0; i < 2500 && !target.dead; i++) w.step([mk(), mk()]);
 ok(target.dead, 'bird bombers destroy a red generator');
 
+// 6b. production clock: buildings of one type produce together; menu wraps around
+w = new World({ seed: 21 });
+for (let i = 0; i < 300; i++) w.step([mk(), mk()]);
+{
+  const p = w.pilots[0];
+  p.res = 999;
+  w.buildStructure(p, BUILDINGS[0]); // generator
+  for (let k = 0; k < 2; k++) { p.selected = 2; const s = p.buildSlot(); w.buildStructure(p, BUILDINGS[1]); w.structures.at(-1).x += 60 * (k + 1); }
+  const before = w.ships.length;
+  let firstWave = -1;
+  for (let f = 0; f < 200 && firstWave < 0; f++) { w.step([mk(), mk()]); if (w.ships.length > before) firstWave = w.ships.length - before; }
+  ok(firstWave === 2 && w.clocks[1].eye_factory < 0.2, `two eye factories spawn on the same frame (wave=${firstWave})`);
+  p.selected = 6; w.step([mk({ down: true }), mk()]);
+  const wrapDown = p.selected; w.step([mk(), mk()]); w.step([mk({ up: true }), mk()]);
+  ok(wrapDown === 1 && p.selected === 6, `build menu wraps (down from 6 -> ${wrapDown}, up from 1 -> ${p.selected})`);
+}
+
 // 7. win condition
 w = new World({ seed: 13 });
 for (const p of w.planets.slice(0, 11)) {

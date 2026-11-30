@@ -34,14 +34,7 @@ export class Structure {
 
   alarms(/** @type {World} */ world) {
     const d = this.def;
-    if (d.buildUnit && --this.spawnTimer <= 0) {
-      if (this.active) {
-        world.spawnShip(d.buildUnit, this.team, this.x, this.y, this, true);
-        this.spawnTimer = d.buildTime * this.prodFactor;
-      } else {
-        this.spawnTimer = d.buildTime;
-      }
-    }
+    // Spawning / firing is driven by the team-wide production clock (World.tickProduction).
     if (d.isGun) {
       if (--this.targetTimer <= 0) {
         this.targetTimer = GAME.hitTestInterval;
@@ -52,13 +45,15 @@ export class Structure {
           else { this.aimDir = pdir(this.x, this.y, this.tar.x, this.tar.y); this.shootFlag = true; }
         }
       }
-      if (--this.fireTimer <= 0) {
-        if (this.shootFlag) world.shoot(this, this.aimDir);
-        this.fireTimer = d.fireRate * this.prodFactor;
-      }
       // visual gun turn (was in the draw event)
       this.gunDir += angleDiff(this.gunDir, this.aimDir) / 3;
     }
+  }
+
+  /** Called when this building type's production clock completes a cycle. */
+  produce(/** @type {World} */ world) {
+    if (this.def.buildUnit) world.spawnShip(this.def.buildUnit, this.team, this.x, this.y, this, true);
+    else if (this.def.isGun && this.shootFlag) world.shoot(this, this.aimDir);
   }
 
   endStep(/** @type {World} */ world) {

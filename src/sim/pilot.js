@@ -157,8 +157,9 @@ export class Pilot {
     }
 
     if (this.state === 'on_planet' && !this.ship) {
-      if (this.pressed.down && this.selected < BUILDINGS.length) this.selected++;
-      if (this.pressed.up && this.selected > 1) this.selected--;
+      // the menu is drawn top-to-bottom, so down = next item; both directions wrap around
+      if (this.pressed.down) this.selected = (this.selected % BUILDINGS.length) + 1;
+      if (this.pressed.up) this.selected = ((this.selected + BUILDINGS.length - 2) % BUILDINGS.length) + 1;
       if (this.pressed.shoot && this.canBuild(world)) world.buildStructure(this, this.building);
     }
 

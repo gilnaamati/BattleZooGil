@@ -93,14 +93,40 @@ export function readPlayer(player) {
   return inp;
 }
 
-/** Online: one player may use either key set and the first gamepad. */
-export function readAny() {
-  const a = readPlayer(0), b = readPlayer(1);
-  return {
-    up: a.up || b.up, down: a.down || b.down, left: a.left || b.left, right: a.right || b.right,
-    jump: a.jump || b.jump, shoot: a.shoot || b.shoot, menuUp: a.menuUp || b.menuUp, menuDown: a.menuDown || b.menuDown,
-    sx: a.sx || b.sx, sy: a.sy || b.sy,
+/** Online keys: arrows to move/steer/choose, Z = jump / leave ship, X = build / shoot. */
+export const ONLINE_KEYS = {
+  up: ['ArrowUp'], down: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'], jump: ['KeyZ'], shoot: ['KeyX'],
+};
+
+/** Online: arrows + Z/X, plus the first gamepad. */
+export function readOnline() {
+  const k = ONLINE_KEYS;
+  /** @type {PlayerInput} */
+  const inp = {
+    up: any(k.up), down: any(k.down), left: any(k.left), right: any(k.right),
+    jump: any(k.jump), shoot: any(k.shoot), sx: 0, sy: 0, menuUp: false, menuDown: false,
   };
+  const g = gamepads()[0] || null;
+  if (g) {
+    inp.jump ||= btn(g, 0) || btn(g, 4);
+    inp.shoot ||= btn(g, 2) || btn(g, 5) || btn(g, 7);
+    inp.up ||= btn(g, 12) || btn(g, 3);
+    inp.down ||= btn(g, 13);
+    inp.left ||= btn(g, 14);
+    inp.right ||= btn(g, 15);
+    inp.menuUp = btn(g, 12);
+    inp.menuDown = btn(g, 13);
+    const ls = [g.axes[0] || 0, g.axes[1] || 0], rs = [g.axes[2] || 0, g.axes[3] || 0];
+    const s = Math.hypot(rs[0], rs[1]) > Math.hypot(ls[0], ls[1]) ? rs : ls;
+    if (Math.hypot(s[0], s[1]) > 0.5) { inp.sx = s[0]; inp.sy = s[1]; }
+  }
+  return inp;
+}
+
+/** Which of the 6 overlay keys are physically held right now (for the on-screen key display). */
+export function heldKeys() {
+  const i = readOnline();
+  return { up: i.up, down: i.down, left: i.left, right: i.right, z: i.jump, x: i.shoot };
 }
 
 /** true while a text field has focus (so typing a name doesn't move the bunny) */

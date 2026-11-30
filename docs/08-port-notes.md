@@ -31,6 +31,8 @@ What was ported faithfully, and where the web version deliberately differs.
 | Keyboard | P1 shoot `1` jump `` ` `` · P2 shoot L jump K | same keys plus alternates (F/Space, Enter/Right Shift) | comfort |
 | Gamepad | right stick only, LB jump, X shoot | either stick, A/LB jump, X/RB/RT shoot, d-pad menu, Y grab | |
 | Short key taps | could be missed | taps between frames are latched | |
+| Production timing | every factory had its own timer (first ship after 1/10 of the build time) | **one production clock per building type per player**: all buildings of a type produce together when it fills; it starts when the first one is built, runs at half speed in half production and freezes with no production (towers included) | decided with Gil, 30 Nov 2026 — readable "production clock" bar in the online build menu |
+| Build menu | stopped at the first/last item | wraps around (up from the top → bottom, down from the bottom → top) | decided with Gil |
 | Visuals | — | faint ownership ring around planets, ring around piloted ships, "P1/P2" labels | readability |
 
 ## Online / multi-player additions (not in the original)
