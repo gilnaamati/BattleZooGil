@@ -11,5 +11,7 @@
 - Online: `server/server.js` (zero-dependency, own WebSocket code in `server/ws.js`) runs the sim
   authoritatively; wire format in `src/net/protocol.js`; client in `src/client/net.js`. Renderer draws a
   ViewModel (`src/client/viewmodel.js`) so couch and online share drawing code. `npm test` runs both test suites.
+- Public game server: https://battlezoo.onrender.com (Render free plan, Frankfurt, Docker, connected as a
+  public repo → no auto-deploy: after server changes the user/Claude must click Manual Deploy in Render).
 - Pages deploys automatically: pushing `main` triggers `.github/workflows/pages.yml` → `gh-pages`.
 - Decisions so far: players may board (and capture) enemy ships; one player per side (no shared teams).

@@ -5,8 +5,10 @@
 - **Teams with more than one player?** No — ignore; online will be free-for-all, one player per side.
 - **Priority:** make the game playable in the browser first (done: couch 2-player).
 
+- **Hosting (30 Nov 2026):** Render free plan, Frankfurt — https://battlezoo.onrender.com (sleeps after 15 min idle;
+  $7/month Starter if that gets annoying).
+
 ## Still open
-0. **Where to host the game server?** (Render free tier sleeps when idle; Fly.io / a €4–5 VPS stay up.)
 0. Win share for 3–8 player free-for-all: currently 50 % of planets — too hard / too easy?
 1. Faithful look (current) or modernise visuals later?
 2. Shorter matches for online (target 10–15 min)?

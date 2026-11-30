@@ -61,7 +61,7 @@ function showOnline() {
   $('online').classList.add('show');
   $('in-name').value = net.name || '';
   $('in-server').value = defaultServerUrl();
-  $('server-box').classList.toggle('hidden', !!defaultServerUrl() && !params.get('server'));
+  $('server-box').classList.add('hidden');
   if (params.get('room')) $('in-code').value = params.get('room');
   refreshOnlineUi();
 }
@@ -81,6 +81,7 @@ function ensureConnected(then) {
   }
   localStorage.setItem('bz.server', url);
   if (net.status === 'online' && net.url === url) { then(); return; }
+  $('err').textContent = url.includes('onrender.com') ? 'Connecting… (the free server may need up to a minute to wake up)' : 'Connecting…';
   net.connect(url, name);
   const wait = setInterval(() => {
     if (net.status === 'online' && net.id) { clearInterval(wait); then(); }

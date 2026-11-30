@@ -7,7 +7,8 @@ animal-ship factories and fight for control of the map. Hold the majority of the
 **Play:** https://gilnaamati.github.io/BattleZooGil/
 
 - **Couch** — 2 players on one screen (split screen), keyboard and/or gamepads. Works offline.
-- **Online** — 2–8 players, free-for-all, each on their own device. Needs a game server (see below).
+- **Online** — 2–8 players, free-for-all, each on their own device. Uses the public server
+  **https://battlezoo.onrender.com** (Render free plan, Frankfurt): if nobody played for 15 min it needs ~1 min to wake up.
 
 ## Controls
 
@@ -27,6 +28,12 @@ yours or an enemy's — to take it over; boarding an enemy ship captures it. Pla
 buildings on them; bird bombers are the way to wipe out enemy buildings.
 
 ## Online play
+
+The public server runs on Render (service `battlezoo`, free plan, Frankfurt), built from this repo's `Dockerfile`.
+It is connected as a *public* repo, so after server-side changes press **Manual Deploy → Deploy latest commit**
+in the Render dashboard (client-only changes go live via GitHub Pages automatically).
+
+### Running your own server
 
 The server is a single Node.js file with **no dependencies** (`server/server.js`). It also serves the game
 itself, so whoever runs it can just share its address.

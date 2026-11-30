@@ -5,6 +5,9 @@ import { SHIP_TYPES, BULLET_TYPES, ANIMS, STATES, packInput } from '../net/proto
 
 /** @typedef {import('./viewmodel.js').ViewModel} ViewModel */
 
+/** Public game server (Render, Frankfurt, free plan — sleeps when idle, ~1 min to wake). */
+export const PUBLIC_SERVER = 'wss://battlezoo.onrender.com/ws';
+
 const INTERP_FRAMES = 7; // render ~117 ms behind the newest server state (snapshots come every 3 frames)
 
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -15,8 +18,8 @@ export function defaultServerUrl() {
   const q = new URLSearchParams(location.search).get('server');
   if (q) return normalizeServer(q);
   const saved = localStorage.getItem('bz.server');
-  if (saved) return saved;
-  if (location.hostname.endsWith('github.io') || location.protocol === 'file:') return '';
+  if (saved && saved !== 'undefined') return saved;
+  if (location.hostname.endsWith('github.io') || location.protocol === 'file:') return PUBLIC_SERVER;
   return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
 }
 export function normalizeServer(s) {
