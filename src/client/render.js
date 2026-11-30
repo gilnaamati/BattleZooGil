@@ -431,27 +431,39 @@ function keyActions(vm, mine) {
   return { up: near ? 'grab this ship' : 'hold: call your ships', down: none, left: 'drift left', right: 'drift right', x: none, z: none };
 }
 
-function keyCap(ctx, x, y, label, lit, color) {
+function keyCap(ctx, x, y, label, lit, color, w = 26) {
   ctx.fillStyle = lit ? color : 'rgba(30,36,64,0.95)';
   ctx.strokeStyle = lit ? '#fff' : 'rgba(150,170,230,0.6)';
-  ctx.lineWidth = 2;
+  ctx.lineWidth = 1.5;
   ctx.beginPath();
-  if (ctx.roundRect) ctx.roundRect(x, y, 38, 38, 7); else ctx.rect(x, y, 38, 38);
+  if (ctx.roundRect) ctx.roundRect(x, y, w, 26, 5); else ctx.rect(x, y, w, 26);
   ctx.fill(); ctx.stroke();
-  text(ctx, label, x + 19, y + 20, 20, lit ? '#000' : '#fff', 'center', 'middle');
+  text(ctx, label, x + w / 2, y + 14, 14, lit ? '#000' : '#fff', 'center', 'middle');
 }
 
+/** Compact key guide laid out like the keyboard: Z X on the left, the arrow cluster on the right. */
 function drawKeyGuide(ctx, vm, mine, held, me) {
   const acts = keyActions(vm, mine);
-  const rows = [['up', '↑'], ['down', '↓'], ['left', '←'], ['right', '→'], ['z', 'Z'], ['x', 'X']];
-  const x0 = 476, y0 = H - 168, colW = 410;
-  panel(ctx, x0 - 14, y0 - 12, colW * 2 + 20, 162, 0.72);
-  rows.forEach(([k, cap], i) => {
-    const col = i < 3 ? 0 : 1, row = i % 3;
-    const x = x0 + col * colW, y = y0 + row * 48;
-    keyCap(ctx, x, y, cap, !!held[k], colorOf(me));
-    const a = acts[k];
-    text(ctx, a, x + 50, y + 20, 18, a === '—' ? '#556' : held[k] ? '#fff' : '#cdd', 'left', 'middle');
+  const k = 26, g = 3; // key size, gap
+  const lineCol = (a, on) => (a === '—' ? '#556' : on ? '#fff' : '#bcc');
+  const w = 600, h = 74, x0 = Math.round(W / 2 - w / 2) - 120, y0 = H - h - 14;
+  panel(ctx, x0, y0, w, h, 0.72);
+  // left: Z X (bottom keyboard row) with their two actions next to them
+  const zx = x0 + 12, zy = y0 + (h - k) / 2;
+  keyCap(ctx, zx, zy, 'Z', !!held.z, colorOf(me));
+  keyCap(ctx, zx + k + g, zy, 'X', !!held.x, colorOf(me));
+  const lx = zx + 2 * k + g + 10;
+  text(ctx, `Z ${acts.z}`, lx, y0 + 18, 13, lineCol(acts.z, held.z));
+  text(ctx, `X ${acts.x}`, lx, y0 + 40, 13, lineCol(acts.x, held.x));
+  // right: inverted-T arrows with their four actions next to them
+  const ax = x0 + 300, ay = y0 + 9;
+  keyCap(ctx, ax + k + g, ay, '↑', !!held.up, colorOf(me));
+  keyCap(ctx, ax, ay + k + g, '←', !!held.left, colorOf(me));
+  keyCap(ctx, ax + k + g, ay + k + g, '↓', !!held.down, colorOf(me));
+  keyCap(ctx, ax + 2 * (k + g), ay + k + g, '→', !!held.right, colorOf(me));
+  const rx = ax + 3 * (k + g) + 8;
+  [['up', '↑'], ['down', '↓'], ['left', '←'], ['right', '→']].forEach(([key, cap], i) => {
+    text(ctx, `${cap} ${acts[key]}`, rx, y0 + 6 + i * 16, 13, lineCol(acts[key], held[key]));
   });
 }
 
@@ -479,42 +491,32 @@ export function renderOnline(ctx, vm, me, extra = {}) {
   });
   if (extra.ping !== undefined) text(ctx, `${extra.ping} ms`, 360, 20, 16, '#888', 'left');
 
-  // ---- right side: energy bars (far right) and build menu (left of them)
-  // vertical space: menu rows + bars from the top down to the energy panel at the bottom
-  const top = 20, energyH = 120, energyY = H - 16 - energyH;
-  const rowH = Math.floor((energyY - 10 - top) / 6) - 4;
+  // ---- right side: build menu, thin energy bars at the far right, energy numbers underneath
+  const top = 20, rowH = 112, mw = 330;
   const columnH = 6 * (rowH + 4) - 4;
-  const barsH = columnH - 70;
   const production = Math.max(0, mine.resSupply + 1);
   const consumption = Math.max(0, production - mine.resRate);
   const rateScale = Math.max(20, production, consumption) * 1.1;
-  const bars = [
-    { v: production / rateScale, c: UI_GREEN, label: `+${production.toFixed(0)}`, sub: '/s' },
-    { v: consumption / rateScale, c: UI_RED, label: `-${consumption.toFixed(consumption % 1 ? 1 : 0)}`, sub: '/s' },
-    { v: mine.res / GAME.resMaxMax, c: '#ffffff', label: String(Math.round(mine.res)), sub: 'now' },
-    { v: mine.resMax / GAME.resMaxMax, c: '#8a8a8a', label: String(Math.round(mine.resMax)), sub: 'max' },
-  ];
-  const bw = 16, bgap = 26, bx0 = W - 20 - bars.length * bw - (bars.length - 1) * bgap - 12;
-  panel(ctx, bx0 - 14, top, W - 20 - bx0 + 14, columnH);
-  bars.forEach((b, i) => {
-    const x = bx0 + i * (bw + bgap), y = top + 16, h = barsH - 10;
-    ctx.fillStyle = 'rgba(255,255,255,0.08)';
-    ctx.fillRect(x, y, bw, h);
-    const fh = Math.max(0, Math.min(1, b.v)) * h;
-    ctx.fillStyle = b.c;
-    ctx.fillRect(x, y + h - fh, bw, fh);
-    text(ctx, b.label, x + bw / 2, y + h + 8, 15, b.c, 'center');
-    text(ctx, b.sub, x + bw / 2, y + h + 26, 12, '#888', 'center');
-  });
-  // the white "now" bar is drawn over a faint marker of the max so it is easy to compare
-  {
-    const i = 2, x = bx0 + i * (bw + bgap), y = top + 16, h = barsH - 10;
-    const my = y + h - Math.min(1, mine.resMax / GAME.resMaxMax) * h;
-    ctx.fillStyle = '#8a8a8a'; ctx.fillRect(x - 3, my - 1, bw + 6, 2);
-  }
+
+  // bars (left to right): storage (white reserves over dark-grey max), production (green), consumption (red)
+  const bw = 10, nb = 3, pad = 8;
+  const bx0 = W - 20 - pad - nb * bw;
+  panel(ctx, bx0 - pad, top, nb * bw + 2 * pad, columnH);
+  const by = top + pad, bh = columnH - 2 * pad;
+  const fill = (i, v, c) => {
+    const fh = Math.max(0, Math.min(1, v)) * bh;
+    ctx.fillStyle = c;
+    ctx.fillRect(bx0 + i * bw, by + bh - fh, bw, fh);
+  };
+  ctx.fillStyle = 'rgba(255,255,255,0.03)';
+  ctx.fillRect(bx0, by, nb * bw, bh);
+  fill(0, mine.resMax / GAME.resMaxMax, '#4a4a56');
+  fill(0, mine.res / GAME.resMaxMax, '#ffffff');
+  fill(1, production / rateScale, UI_GREEN);
+  fill(2, consumption / rateScale, UI_RED);
 
   // build menu
-  const mw = 330, mx = bx0 - 14 - 12 - mw, my0 = top;
+  const mx = bx0 - pad - 10 - mw, my0 = top;
   const prodColor = CLOCK_COLORS[mine.prodState] || CLOCK_COLORS[0];
   BUILDINGS.forEach((b, i) => {
     const y = my0 + i * (rowH + 4);
@@ -528,25 +530,24 @@ export function renderOnline(ctx, vm, me, extra = {}) {
       if (ctx.roundRect) ctx.roundRect(mx + 2, y + 2, mw - 4, rowH - 4, 9); else ctx.rect(mx + 2, y + 2, mw - 4, rowH - 4);
       ctx.stroke();
     }
-    const yo = Math.max(0, (rowH - 112) / 2);
     unit(ctx, b.sprite, me, mx + 42, y + rowH / 2 + 24, 0.8, 0.8, 90, afford ? 1 : 0.4);
-    text(ctx, b.label, mx + 84, y + 12 + yo, 18, afford ? '#fff' : '#889');
+    text(ctx, b.label, mx + 84, y + 12, 18, afford ? '#fff' : '#889');
     // cost: "-20 ⚡"
-    let x = textW(ctx, `-${b.cost}`, mx + 84, y + 40 + yo, 18, afford ? '#fff' : '#ff6b6b');
-    bolt(ctx, x + 4, y + 41 + yo, 16, '#ffd21e');
+    let x = textW(ctx, `-${b.cost}`, mx + 84, y + 40, 18, afford ? '#fff' : '#ff6b6b');
+    bolt(ctx, x + 4, y + 41, 16, '#ffd21e');
     // upkeep / income per second: "+3 ⚡/s" or "-4 ⚡/s"
     if (b.supply) {
       const c = b.supply > 0 ? UI_GREEN : UI_RED;
-      x = textW(ctx, (b.supply > 0 ? '+' : '') + b.supply, x + 34, y + 40 + yo, 18, c);
-      bolt(ctx, x + 3, y + 41 + yo, 16, c);
-      text(ctx, '/s', x + 16, y + 40 + yo, 18, c);
+      x = textW(ctx, (b.supply > 0 ? '+' : '') + b.supply, x + 34, y + 40, 18, c);
+      bolt(ctx, x + 3, y + 41, 16, c);
+      text(ctx, '/s', x + 16, y + 40, 18, c);
     }
     // production time: icon + "3.0s"
     const secs = cycleSeconds(b);
     if (secs !== null) {
-      guiIcon(ctx, i, mx + 84, y + 68 + yo, 30);
-      text(ctx, `${secs.toFixed(1)}s`, mx + 120, y + 74 + yo, 18, '#9cf');
-      if (b.isGun) text(ctx, 'per shot', mx + 180, y + 76 + yo, 14, '#789');
+      guiIcon(ctx, i, mx + 84, y + 68, 30);
+      text(ctx, `${secs.toFixed(1)}s`, mx + 120, y + 74, 18, '#9cf');
+      if (b.isGun) text(ctx, 'per shot', mx + 180, y + 76, 14, '#789');
     }
     // production clock (inside the box, right edge) once at least one is built
     if (clock && clock.n > 0 && secs !== null) {
@@ -562,19 +563,28 @@ export function renderOnline(ctx, vm, me, extra = {}) {
     }
   });
 
-  // energy numbers (bottom-right, under the menu and bars)
-  const ey = energyY, ex = mx, ew = W - 20 - mx;
-  panel(ctx, ex, ey, ew, energyH);
-  text(ctx, 'ENERGY', ex + 16, ey + 12, 16, '#aaa');
-  bolt(ctx, ex + 16, ey + 40, 40, '#ffd21e');
-  let x = textW(ctx, String(Math.round(mine.res)), ex + 46, ey + 34, 50, '#fff');
-  text(ctx, ` / ${Math.round(mine.resMax)}`, x, ey + 54, 22, '#8a8a8a');
-  const rc = mine.resRate >= 0 ? UI_GREEN : UI_RED;
-  x = textW(ctx, `${mine.resRate >= 0 ? '+' : ''}${mine.resRate.toFixed(1)}`, ex + ew - 190, ey + 40, 26, rc);
-  bolt(ctx, x + 4, ey + 44, 20, rc);
-  text(ctx, '/s', x + 18, ey + 40, 26, rc);
+  // energy numbers, under the menu and bars
+  const ey = top + columnH + 8, ex = mx, ew = W - 20 - mx, eh = 132;
+  panel(ctx, ex, ey, ew, eh);
+  text(ctx, 'ENERGY', ex + 14, ey + 10, 14, '#aaa');
   const [pt, pc] = PROD_TEXT[mine.prodState] || PROD_TEXT[0];
-  text(ctx, pt, ex + ew - 16, ey + 12, 15, pc, 'right');
+  text(ctx, pt, ex + ew - 14, ey + 10, 14, pc, 'right');
+  bolt(ctx, ex + 14, ey + 36, 34, '#ffd21e');
+  let x = textW(ctx, String(Math.round(mine.res)), ex + 40, ey + 32, 42, '#fff');
+  text(ctx, ` / ${Math.round(mine.resMax)} max`, x, ey + 48, 18, '#8a8a8a');
+  const line = (y, label, val, c) => {
+    text(ctx, label, ex + 14, y, 16, '#aaa');
+    const xx = textW(ctx, val, ex + 150, y, 16, c);
+    bolt(ctx, xx + 3, y + 1, 14, c);
+    text(ctx, '/s', xx + 15, y, 16, c);
+  };
+  line(ey + 82, 'production', `+${production.toFixed(1)}`, UI_GREEN);
+  line(ey + 104, 'consumption', `-${consumption.toFixed(1)}`, UI_RED);
+  const rc = mine.resRate >= 0 ? UI_GREEN : UI_RED;
+  x = textW(ctx, `${mine.resRate >= 0 ? '+' : ''}${mine.resRate.toFixed(1)}`, ex + ew - 110, ey + 92, 22, rc);
+  bolt(ctx, x + 3, ey + 95, 16, rc);
+  text(ctx, '/s', x + 16, ey + 92, 22, rc);
+  text(ctx, 'net', ex + ew - 110, ey + 74, 13, '#888');
 
   // minimap (bottom-left, keeps the arena's aspect ratio)
   const mmW = vm.players > 2 ? 300 : 420, mmH = Math.round(mmW * vm.H / vm.W);
