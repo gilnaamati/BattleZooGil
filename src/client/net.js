@@ -43,7 +43,8 @@ export class NetClient {
     this.status = 'offline'; // offline | connecting | online | error
     this.error = '';
     this.id = '';
-    this.token = localStorage.getItem('bz.token') || '';
+    this.token = sessionStorage.getItem('bz.token') || '';
+    this.lastMessageAt = 0;
     this.name = localStorage.getItem('bz.name') || '';
     /** @type {any} */
     this.room = null;
@@ -92,8 +93,18 @@ export class NetClient {
       this.onChange();
     };
     ws.onmessage = (e) => this.onMessage(JSON.parse(e.data));
+    this.lastMessageAt = performance.now();
     clearInterval(/** @type {any} */ (this.pingTimer));
-    this.pingTimer = setInterval(() => this.send({ t: 'ping', c: performance.now() }), 2000);
+    this.pingTimer = setInterval(() => {
+      this.send({ t: 'ping', c: performance.now() });
+      // a connection can die without the browser noticing (proxies, sleep, another tab taking the seat):
+      // if nothing at all arrived for 7 s, reconnect — the token puts us back into the same room/seat
+      if (this.ws === ws && ws.readyState === 1 && performance.now() - this.lastMessageAt > 7000) {
+        ws.onclose = null;
+        try { ws.close(); } catch { /* ignore */ }
+        this.connect(this.url, this.name);
+      }
+    }, 2000);
   }
 
   disconnect() {
@@ -108,10 +119,11 @@ export class NetClient {
   send(o) { if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify(o)); }
 
   onMessage(m) {
+    this.lastMessageAt = performance.now();
     switch (m.t) {
       case 'welcome':
         this.id = m.id; this.token = m.token;
-        localStorage.setItem('bz.token', m.token);
+        sessionStorage.setItem('bz.token', m.token);
         break;
       case 'room':
         this.room = m.code ? m : null;

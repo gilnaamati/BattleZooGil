@@ -188,6 +188,9 @@ attachWebSocket(http, '/ws', (conn) => {
   /** @type {Client|null} */
   let c = null;
   conn.on('message', (raw) => {
+    try { handle(raw); } catch (e) { log('error handling message:', e && e.stack || e); }
+  });
+  const handle = (raw) => {
     let msg;
     try { msg = JSON.parse(raw); } catch { return; }
     if (!msg || typeof msg.t !== 'string') return;
@@ -197,8 +200,9 @@ attachWebSocket(http, '/ws', (conn) => {
       const old = typeof msg.token === 'string' ? byToken.get(msg.token) : undefined;
       if (old) {
         c = old;
-        if (c.conn && c.conn !== conn) c.conn.close();
-        c.conn = conn;
+        const prev = c.conn;
+        c.conn = conn; // take over the seat first, so closing the old socket doesn't remove us from the room
+        if (prev && prev !== conn) { log(`${c.name} reconnected; closing the previous connection`); prev.close(); }
         c.name = name;
       } else {
         c = { id: randomBytes(4).toString('hex'), token: randomBytes(12).toString('hex'), name, conn, room: null, team: 0,
@@ -258,9 +262,9 @@ attachWebSocket(http, '/ws', (conn) => {
         break;
       }
     }
-  });
+  };
   conn.on('close', () => {
-    if (!c) return;
+    if (!c || c.conn !== conn) return; // an older connection of a client that already reconnected
     c.conn = null;
     clients.delete(c.id);
     c.room?.remove(c);

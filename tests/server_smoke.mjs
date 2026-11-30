@@ -42,6 +42,10 @@ const tok = cs[1].last.welcome.token; cs[1].ws.close(); await sleep(300);
 const again = await mk('bot1'); again.ws.send(JSON.stringify({ t: 'hello', name: 'bot1', token: tok }));
 await sleep(500);
 ok(again.last.start?.team === 2 && again.snaps > 3, 'reconnected client resumes as team 2');
+// a second connection with the same token (e.g. another tab) takes the seat without leaving the room
+const dup = await mk('bot0'); dup.ws.send(JSON.stringify({ t: 'hello', name: 'bot0', token: cs[0].last.welcome.token }));
+await sleep(500);
+ok(dup.last.start?.team === 1 && dup.snaps > 3, 'same token on a new connection keeps team 1 and receives snapshots');
 const health = await (await fetch(`http://localhost:${PORT}/health`)).json();
 ok(health.ok && health.rooms === 1, 'health endpoint ' + JSON.stringify(health));
 const page = await fetch(`http://localhost:${PORT}/`); ok(page.status === 200, 'serves index.html');
