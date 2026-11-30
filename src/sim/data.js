@@ -96,4 +96,12 @@ export const BULLETS = {
   turret_bullet: { name: 'turret_bullet', type: 'missile', damage: 12, lifespan: 250, speed: 20, targets: 'air', radius: 50, spread: 0, radarRange: 250, explosionSize: 120, explosionTime: 20, laserRadius: 0, wiggle: 0, glow: 0, laserRange: 0, sprite: 'spr_missile' },
 };
 
+/** Couch build menu (matches the original dashboard art), top to bottom, as menu numbers. */
+export const COUCH_MENU_ORDER = [1, 2, 3, 4, 5, 6];
+/** Online build menu, top to bottom: most expensive at the top, cheapest at the bottom
+ *  (cost, then upkeep as tie-break). */
+export const ONLINE_MENU_ORDER = [...BUILDINGS]
+  .sort((a, b) => b.cost - a.cost || a.supply - b.supply)
+  .map((b) => b.menu);
+
 export const STRUCTURE_RADIUS = 25; // hit radius of buildings

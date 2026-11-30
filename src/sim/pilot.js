@@ -1,6 +1,6 @@
 // @ts-check
 // Port of obj_man_2 (the bunny pilot) + player_controls / count_res / add_res / build_structure.
-import { GAME, BUILDINGS } from './data.js';
+import { GAME, BUILDINGS, COUCH_MENU_ORDER } from './data.js';
 import { ldx, ldy, pdir, pdist, compareAngles } from './gm.js';
 
 /** @typedef {import('./world.js').World} World */
@@ -42,6 +42,8 @@ export class Pilot {
     /** @type {Ship|null} null = not on a ship (legacy: my_ship = self) */
     this.ship = null;
     this.selected = 1; // building menu 1..6
+    /** build menu order as shown on screen, top to bottom (menu numbers) */
+    this.menuOrder = COUCH_MENU_ORDER;
     // economy
     this.res = GAME.resStart;
     this.resMax = GAME.resMaxStart;
@@ -158,8 +160,9 @@ export class Pilot {
 
     if (this.state === 'on_planet' && !this.ship) {
       // the menu is drawn top-to-bottom, so down = next item; both directions wrap around
-      if (this.pressed.down) this.selected = (this.selected % BUILDINGS.length) + 1;
-      if (this.pressed.up) this.selected = ((this.selected + BUILDINGS.length - 2) % BUILDINGS.length) + 1;
+      const ord = this.menuOrder, n = ord.length, i = ord.indexOf(this.selected);
+      if (this.pressed.down) this.selected = ord[(i + 1) % n];
+      if (this.pressed.up) this.selected = ord[(i + n - 1) % n];
       if (this.pressed.shoot && this.canBuild(world)) world.buildStructure(this, this.building);
     }
 

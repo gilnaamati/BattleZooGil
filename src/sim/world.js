@@ -13,7 +13,7 @@ import { Projectile, Blast } from './weapons.js';
 /** @typedef {{type:string, [k:string]:any}} SimEvent */
 
 export class World {
-  /** @param {{seed?:number, players?:number}} [opts] */
+  /** @param {{seed?:number, players?:number, menuOrder?:number[]}} [opts] */
   constructor(opts = {}) {
     this.seed = opts.seed ?? (Date.now() >>> 0);
     this.rng = new Rng(this.seed);
@@ -54,7 +54,9 @@ export class World {
       this.clocks[t] = {};
       this.stats[t] = { shipsBuilt: 0, shipsLost: 0, buildingsBuilt: 0, buildingsLost: 0 };
       const sp = map.spawns[t - 1];
-      this.pilots.push(new Pilot(this._id++, t, sp.x, sp.y));
+      const pilot = new Pilot(this._id++, t, sp.x, sp.y);
+      if (opts.menuOrder) pilot.menuOrder = opts.menuOrder;
+      this.pilots.push(pilot);
     }
   }
 

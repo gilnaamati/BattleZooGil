@@ -10,7 +10,7 @@ import { extname, join, normalize, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { attachWebSocket } from './ws.js';
 import { World } from '../src/sim/world.js';
-import { GAME } from '../src/sim/data.js';
+import { GAME, ONLINE_MENU_ORDER } from '../src/sim/data.js';
 import { EMPTY_INPUT } from '../src/sim/pilot.js';
 import { encodeInit, encodeSnapshot, unpackInput, SNAPSHOT_EVERY } from '../src/net/protocol.js';
 
@@ -118,7 +118,7 @@ class Room {
     const seated = this.members.filter((m) => m.conn).slice(0, GAME.maxPlayers);
     this.members = seated;
     seated.forEach((m, i) => { m.team = i + 1; m.input = EMPTY_INPUT; m.latch = {}; m.events = []; });
-    this.world = new World({ players: seated.length, seed: (Math.random() * 2 ** 32) >>> 0 });
+    this.world = new World({ players: seated.length, seed: (Math.random() * 2 ** 32) >>> 0, menuOrder: ONLINE_MENU_ORDER });
     this.state = 'playing';
     this.tick = 0;
     const init = encodeInit(this.world);

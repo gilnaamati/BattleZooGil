@@ -47,6 +47,9 @@ Region: one EU server is fine to start.
 - Online HUD (30 Nov): arrows + Z/X; live key guide (keys light up, labels follow your situation); build menu on
   the right with cost / upkeep / cycle time and a per-type production clock bar; energy bars (production green,
   consumption red, reserves white, max grey) at the far right; energy numbers bottom-right; minimap bottom-left.
+  Revised the same day: narrow tall menu boxes ordered expensive (top) → cheap (bottom), everything bottom-aligned,
+  frameless bars on one energy scale (top of the Abomination box = its cost + upkeep), reserves bar 2× wide with a
+  green line for the energy gained per second, compact keyboard-shaped key guide.
 
 ## Not yet (next steps)
 - **Client-side prediction** for your own pilot/ship (currently input → screen ≈ RTT + 117 ms). Biggest
