@@ -513,13 +513,19 @@ export function renderOnline(ctx, vm, me, extra = {}) {
     ctx.fillRect(x, base - h, w, h);
     return base - h;
   };
-  // storage: dark max as background, white reserves in front, thin green line = energy gained per second
+  // storage: dark max as background, light-grey reserves in front, green top slice = energy gained per second
   barUp(bx0, resW, mine.resMax, '#4a4a56');
-  const resTop = barUp(bx0, resW, mine.res, '#ffffff');
+  const resTop = barUp(bx0, resW, mine.res, '#c8c8c8');
+  // top slice of the reserves = what one second of income adds (green); when losing energy, the slice
+  // above the reserves that the next second will take away is shown in red
   const gain = mine.resRate * pxPerEnergy;
-  ctx.fillStyle = gain >= 0 ? UI_GREEN : UI_RED;
-  if (gain >= 0) ctx.fillRect(bx0 + resW / 2 - 1.5, Math.max(0, resTop - gain), 3, Math.min(resTop, gain));
-  else ctx.fillRect(bx0 + resW / 2 - 1.5, resTop, 3, Math.min(base - resTop, -gain));
+  if (gain >= 0) {
+    ctx.fillStyle = UI_GREEN;
+    ctx.fillRect(bx0, resTop, resW, Math.min(base - resTop, Math.max(2, gain)));
+  } else {
+    ctx.fillStyle = UI_RED;
+    ctx.fillRect(bx0, Math.max(0, resTop + gain), resW, Math.min(resTop, -gain));
+  }
   barUp(bx0 + resW, rateW, production, UI_GREEN);
   barUp(bx0 + resW + rateW, rateW, consumption, UI_RED);
 
