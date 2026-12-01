@@ -1,0 +1,45 @@
+// AI players, host parameters and joining a running match. Usage: node tests/server_features.mjs
+import { spawn } from 'node:child_process';
+const PORT = 19080 + Math.floor(Math.random() * 500);
+const srv = spawn(process.execPath, ['server/server.js'], { env: { ...process.env, PORT: String(PORT) }, stdio: ['ignore', 'pipe', 'inherit'] });
+await new Promise((r) => srv.stdout.once('data', r));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const mk = (name) => new Promise((resolve) => {
+  const ws = new WebSocket(`ws://localhost:${PORT}/ws`);
+  const c = { ws, last: {}, snaps: 0, send: (o) => ws.send(JSON.stringify(o)) };
+  ws.onmessage = (e) => { const m = JSON.parse(e.data); c.last[m.t] = m; if (m.t === 's') c.snaps++; };
+  ws.onopen = () => { c.send({ t: 'hello', name }); resolve(c); };
+});
+let fail = 0; const ok = (b, m) => { console.log((b ? 'PASS ' : 'FAIL ') + m); if (!b) fail++; };
+
+const host = await mk('Gil'); await sleep(150);
+host.send({ t: 'create' }); await sleep(150);
+host.send({ t: 'addAI', level: 'hard' }); host.send({ t: 'addAI', level: 'easy' }); await sleep(200);
+const room = host.last.room;
+ok(room.players.length === 3 && room.players.filter((p) => p.ai).length === 2, 'host added 2 AI players: ' + room.players.map((p) => p.name + (p.ai ? `(${p.ai})` : '')).join(', '));
+const ai = room.players.find((p) => p.ai === 'easy');
+host.send({ t: 'removeAI', id: ai.id }); await sleep(150);
+ok(host.last.room.players.length === 2, 'host removed the easy AI');
+host.send({ t: 'start', params: { game: { spotsPerPlayer: 80, planetsPerPlayerMin: 5, planetsPerPlayerMax: 5, bogus: 3 }, buildings: { generator: { cost: 5 } } } });
+await sleep(400);
+const init = host.last.start?.init;
+ok(init && init.cfg.game.spotsPerPlayer === 80 && init.cfg.buildings[0].cost === 5 && init.cfg.game.bogus === undefined, 'host parameters reach the match (unknown keys ignored)');
+ok(init && init.planets.length === 10 && init.players === 2, `random map: 2 players x 5 planets = ${init?.planets.length}`);
+const spots = init.planets.reduce((a, p) => a + p[6], 0);
+ok(spots === 160, `building spots = 2 x 80 = ${spots}`);
+await sleep(12000);
+const s = host.last.s;
+const aiBuildings = s.pl.find((p) => p[0] === 2);
+ok(aiBuildings && aiBuildings[15] >= 1, `hard AI owns a planet after 12 s (planets=${aiBuildings?.[15]}, energy=${aiBuildings?.[9]})`);
+// a new human joins the running match
+const late = await mk('Late'); await sleep(150);
+const mvBefore = host.last.s.mv, nBefore = init.planets.length, wBefore = init.W * init.H;
+late.send({ t: 'join', code: room.code }); await sleep(600);
+ok(late.last.start?.team === 3, 'late player joins the running match as team 3');
+ok(host.last.map && host.last.map.planets.length === nBefore + 5 && host.last.map.W * host.last.map.H > wBefore, `map grew: ${nBefore} -> ${host.last.map?.planets.length} planets, ${init.W}x${init.H} -> ${host.last.map?.W}x${host.last.map?.H}`);
+ok(host.last.s.mv > mvBefore && host.last.s.pl.length === 3, 'snapshots carry the new map version and 3 pilots');
+host.send({ t: 'addAI', level: 'medium' }); await sleep(500);
+ok(host.last.room.players.length === 4 && host.last.s.pl.length === 4, 'host adds an AI mid-game');
+srv.kill();
+console.log(fail ? fail + ' FAILED' : 'ALL PASSED');
+process.exit(fail ? 1 : 0);

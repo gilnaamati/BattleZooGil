@@ -1,6 +1,5 @@
 // @ts-check
 // Port of obj_u_bullet_01, obj_missile, obj_laser and obj_explosion (damage part).
-import { GAME } from './data.js';
 import { ldx, ldy, pdir, pdist, compareAngles } from './gm.js';
 
 /** @typedef {import('./world.js').World} World */
@@ -18,7 +17,7 @@ export class Projectile {
     this.speed = speed;
     this.source = source;
     this.life = def.lifespan;
-    this.hitTimer = GAME.hitTestInterval;
+    this.hitTimer = 3;
     this.dead = false;
     this.wiggle = 0; // laser visual jitter
   }
@@ -43,7 +42,7 @@ export class Projectile {
       this.x += ldx(this.speed, this.direction);
       this.y += ldy(this.speed, this.direction);
       if (--this.hitTimer <= 0) {
-        this.hitTimer = GAME.hitTestInterval;
+        this.hitTimer = world.cfg.game.hitTestInterval;
         const hit = world.nearestEnemyInRadius(this, d.targets, d.radius);
         if (hit) {
           if (d.type === 'missile') {

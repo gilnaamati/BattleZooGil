@@ -10,9 +10,10 @@ import { extname, join, normalize, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { attachWebSocket } from './ws.js';
 import { World } from '../src/sim/world.js';
-import { GAME, ONLINE_MENU_ORDER } from '../src/sim/data.js';
+import { GAME, makeConfig, menuOrderFor } from '../src/sim/data.js';
+import { AIPlayer } from '../src/sim/ai.js';
 import { EMPTY_INPUT } from '../src/sim/pilot.js';
-import { encodeInit, encodeSnapshot, unpackInput, SNAPSHOT_EVERY } from '../src/net/protocol.js';
+import { encodeInit, encodeMap, encodeSnapshot, unpackInput, SNAPSHOT_EVERY } from '../src/net/protocol.js';
 
 const ROOT = normalize(join(dirname(fileURLToPath(import.meta.url)), '..'));
 const PORT = Number(process.env.PORT || 8080);
@@ -47,7 +48,9 @@ const http = createServer(async (req, res) => {
 
 // ---------------- clients & rooms ----------------
 /** @typedef {{id:string, token:string, name:string, conn:any, room:Room|null, team:number,
- *   input:any, latch:any, events:any[], lastSeen:number}} Client */
+ *   input:any, latch:any, events:any[], lastSeen:number, bot?:string, ai?:AIPlayer}} Client */
+const AI_LEVELS = ['easy', 'medium', 'hard'];
+const AI_NAMES = ['Ziggy', 'Moxie', 'Pip', 'Rufus', 'Nova', 'Biscuit', 'Juno', 'Taco'];
 /** @type {Map<string, Client>} by id */
 const clients = new Map();
 /** @type {Map<string, Client>} by token (for reconnects) */
@@ -77,12 +80,50 @@ class Room {
     this.timer = null;
     this.tick = 0;
     this.emptySince = 0;
+    /** parameter overrides sent by the host with "start" */
+    this.params = {};
+  }
+
+  get humansOnline() { return this.members.some((m) => m.conn && !m.bot); }
+
+  /** host adds a computer player (in the lobby, or into a running match) */
+  addAI(level) {
+    if (!AI_LEVELS.includes(level)) level = 'medium';
+    if (this.members.length >= GAME.maxPlayers) return 'Room is full (8 players).';
+    const used = new Set(this.members.map((m) => m.name));
+    const nm = AI_NAMES.find((n) => !used.has(`${n} (AI)`)) || 'Bot';
+    /** @type {Client} */
+    const bot = { id: 'ai-' + randomBytes(3).toString('hex'), token: '', name: `${nm} (AI)`, conn: null, room: this, team: 0,
+      input: EMPTY_INPUT, latch: {}, events: [], lastSeen: Date.now(), bot: level };
+    if (this.state === 'playing') return this.joinRunning(bot);
+    this.members.push(bot);
+    this.broadcast(this.info());
+    return null;
+  }
+
+  /** someone (human or AI) joins a match that is already running: the map grows by one player area */
+  joinRunning(c) {
+    const w = /** @type {World} */ (this.world);
+    if (!w.cfg.game.allowJoinMidGame) return 'This match does not allow joining while it runs.';
+    if (this.members.length >= w.cfg.game.maxPlayers) return 'Room is full (8 players).';
+    const pilot = w.addPlayer();
+    if (!pilot) return 'Room is full (8 players).';
+    c.team = pilot.team; c.input = EMPTY_INPUT; c.latch = {}; c.events = []; c.room = this;
+    if (c.bot) c.ai = new AIPlayer(c.team, /** @type {any} */ (c.bot), (Math.random() * 2 ** 31) | 0);
+    this.members.push(c);
+    const map = encodeMap(w);
+    for (const m of this.members) if (m !== c) m.conn?.send(JSON.stringify(map));
+    c.conn?.send(JSON.stringify({ t: 'start', team: c.team, init: encodeInit(w) }));
+    this.broadcast(this.info());
+    log(`room ${this.code}: ${c.name} joined the running match as team ${c.team}`);
+    return null;
   }
 
   info() {
     return {
       t: 'room', code: this.code, host: this.hostId, state: this.state, max: GAME.maxPlayers,
-      players: this.members.map((m) => ({ id: m.id, name: m.name, team: m.team, on: !!m.conn })),
+      players: this.members.map((m) => ({ id: m.id, name: m.name, team: m.team, on: !!m.conn || !!m.bot, ai: m.bot || undefined })),
+      custom: Object.keys(this.params || {}).length > 0,
     };
   }
 
@@ -114,11 +155,17 @@ class Room {
     this.broadcast(this.info());
   }
 
-  start() {
-    const seated = this.members.filter((m) => m.conn).slice(0, GAME.maxPlayers);
+  start(params) {
+    this.params = params && typeof params === 'object' ? params : {};
+    const cfg = makeConfig(this.params);
+    const seated = this.members.filter((m) => m.conn || m.bot).slice(0, cfg.game.maxPlayers);
     this.members = seated;
-    seated.forEach((m, i) => { m.team = i + 1; m.input = EMPTY_INPUT; m.latch = {}; m.events = []; });
-    this.world = new World({ players: seated.length, seed: (Math.random() * 2 ** 32) >>> 0, menuOrder: ONLINE_MENU_ORDER });
+    seated.forEach((m, i) => {
+      m.team = i + 1; m.input = EMPTY_INPUT; m.latch = {}; m.events = [];
+      if (m.bot) m.ai = new AIPlayer(m.team, /** @type {any} */ (m.bot), (Math.random() * 2 ** 31) | 0);
+    });
+    this.world = new World({ players: seated.length, seed: (Math.random() * 2 ** 32) >>> 0, cfg,
+      menuOrder: menuOrderFor(cfg.buildings), mapStyle: /** @type {any} */ (cfg.game.onlineMapStyle) });
     this.state = 'playing';
     this.tick = 0;
     const init = encodeInit(this.world);
@@ -145,6 +192,7 @@ class Room {
     const w = /** @type {World} */ (this.world);
     const inputs = [];
     for (const m of this.members) {
+      if (m.ai) { inputs[m.team - 1] = m.ai.think(w); continue; }
       const i = m.input || EMPTY_INPUT, l = m.latch || {};
       // a key that was pressed and released between two ticks still counts for one tick
       inputs[m.team - 1] = {
@@ -172,7 +220,8 @@ class Room {
       // back to the lobby so the same group can play again
       this.state = 'lobby';
       this.world = null;
-      this.members = this.members.filter((m) => m.conn);
+      this.members = this.members.filter((m) => m.conn || m.bot);
+      for (const m of this.members) m.ai = undefined;
       this.broadcast(this.info());
     }
   }
@@ -241,9 +290,13 @@ attachWebSocket(http, '/ws', (conn) => {
       case 'join': {
         const r = rooms.get(String(msg.code || '').toUpperCase().trim());
         if (!r) { conn.send(JSON.stringify({ t: 'error', msg: 'No room with that code.' })); break; }
-        if (r.state === 'playing' && !r.members.includes(c)) { conn.send(JSON.stringify({ t: 'error', msg: 'That match has already started.' })); break; }
         if (r.members.length >= GAME.maxPlayers && !r.members.includes(c)) { conn.send(JSON.stringify({ t: 'error', msg: 'Room is full (8 players).' })); break; }
         if (room && room !== r) room.remove(c);
+        if (r.state === 'playing' && !r.members.includes(c)) {
+          const err = r.joinRunning(c);
+          if (err) conn.send(JSON.stringify({ t: 'error', msg: err }));
+          break;
+        }
         r.add(c);
         break;
       }
@@ -258,7 +311,19 @@ attachWebSocket(http, '/ws', (conn) => {
         break;
       }
       case 'start': {
-        if (room && room.hostId === c.id && room.state === 'lobby') room.start();
+        if (room && room.hostId === c.id && room.state === 'lobby') room.start(msg.params);
+        break;
+      }
+      case 'addAI': {
+        if (!room || room.hostId !== c.id) break;
+        const err = room.addAI(String(msg.level));
+        if (err) conn.send(JSON.stringify({ t: 'error', msg: err }));
+        break;
+      }
+      case 'removeAI': {
+        if (!room || room.hostId !== c.id || room.state !== 'lobby') break;
+        room.members = room.members.filter((m) => !(m.bot && m.id === msg.id));
+        room.broadcast(room.info());
         break;
       }
     }
@@ -275,7 +340,7 @@ attachWebSocket(http, '/ws', (conn) => {
 setInterval(() => {
   const now = Date.now();
   for (const [code, r] of rooms) {
-    const anyone = r.members.some((m) => m.conn);
+    const anyone = r.humansOnline;
     if (anyone) { r.emptySince = 0; continue; }
     if (!r.emptySince) r.emptySince = now;
     if (now - r.emptySince > 120_000) {

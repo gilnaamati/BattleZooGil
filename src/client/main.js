@@ -9,6 +9,7 @@ import { renderCouch, renderOnline, addEffects, addMessages, stepEffects, clearE
 import { fromWorld } from './viewmodel.js';
 import { unlockAudio, play, toggleMute } from './audio.js';
 import { NetClient, defaultServerUrl, normalizeServer } from './net.js';
+import { loadOverrides, countChanged, currentConfig } from './params.js';
 
 const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('game'));
 const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
@@ -38,7 +39,8 @@ const START = [9, 0]; // Start, A
 
 // ---------------- couch ----------------
 function newCouchGame() {
-  world = new World({ seed: (Math.random() * 2 ** 32) >>> 0, players: 2 });
+  const cfg = currentConfig(); // parameters from the parameters page
+  world = new World({ seed: (Math.random() * 2 ** 32) >>> 0, players: 2, cfg, mapStyle: /** @type {any} */ (cfg.game.couchMapStyle) });
   clearEffects();
   scene = 'couch';
   clearPressed();
@@ -99,7 +101,8 @@ $('btn-join').onclick = () => {
 $('in-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btn-join').click(); });
 $('btn-back').onclick = () => { net.disconnect(); hideOnline(); scene = 'title'; };
 $('btn-server').onclick = () => $('server-box').classList.toggle('hidden');
-$('btn-start').onclick = () => net.send({ t: 'start' });
+$('btn-start').onclick = () => net.send({ t: 'start', params: loadOverrides() });
+document.querySelectorAll('button.ai').forEach((b) => { /** @type {any} */ (b).onclick = () => net.send({ t: 'addAI', level: /** @type {any} */ (b).dataset.level }); });
 $('btn-leave').onclick = () => { net.send({ t: 'leave' }); };
 $('btn-copy').onclick = async () => {
   const u = new URL(location.href);
@@ -126,13 +129,24 @@ function refreshOnlineUi() {
     const dot = document.createElement('span');
     dot.className = 'dot';
     dot.style.background = COLORS[p.team || i + 1];
-    li.append(dot, `${p.name}${p.id === r.host ? '  ★ host' : ''}${p.id === net.id ? '  (you)' : ''}${p.on ? '' : '  (away)'}`);
+    li.append(dot, `${p.name}${p.ai ? ` — ${p.ai}` : ''}${p.id === r.host ? '  ★ host' : ''}${p.id === net.id ? '  (you)' : ''}${p.on ? '' : '  (away)'}`);
+    if (p.ai && r.host === net.id && r.state === 'lobby') {
+      const rm = document.createElement('button');
+      rm.className = 'rm'; rm.textContent = '×'; rm.title = 'remove this AI';
+      rm.onclick = () => net.send({ t: 'removeAI', id: p.id });
+      li.append(rm);
+    }
     $('players').append(li);
   });
   const isHost = r.host === net.id;
+  $('ai-row').classList.toggle('hidden', !isHost || r.players.length >= 8);
+  const nChanged = countChanged();
+  $('params-note').innerHTML = isHost
+    ? (nChanged ? `Starting with <b>${nChanged} custom parameter${nChanged === 1 ? '' : 's'}</b> — <a href="params.html" target="_blank">edit</a>` : `Default parameters — <a href="params.html" target="_blank">change parameters</a>`)
+    : (r.custom ? 'The host is using custom parameters.' : '');
   $('btn-start').disabled = !isHost || r.state !== 'lobby';
   $('lobby-note').textContent = r.state === 'playing' ? 'Match in progress…'
-    : isHost ? (r.players.length < 2 ? 'Waiting for players — you can also start alone to practise.' : `${r.players.length} players ready. Start when everyone is in.`)
+    : isHost ? (r.players.length < 2 ? 'Waiting for players — add AI players, or start alone to practise.' : `${r.players.length} players ready. Start when everyone is in.`)
     : 'Waiting for the host to start…';
 }
 
@@ -155,11 +169,13 @@ function update() {
   if (!typing() && keyPressed('KeyM')) muted = toggleMute();
 
   if (scene === 'title') {
-    if (keyPressed('ArrowUp') || keyPressed('KeyW') || padPressedAny([12])) menuIndex = 0;
-    if (keyPressed('ArrowDown') || keyPressed('KeyS') || padPressedAny([13])) menuIndex = 1;
+    const nItems = menuItems.length;
+    if (keyPressed('ArrowUp') || keyPressed('KeyW') || padPressedAny([12])) menuIndex = (menuIndex + nItems - 1) % nItems;
+    if (keyPressed('ArrowDown') || keyPressed('KeyS') || padPressedAny([13])) menuIndex = (menuIndex + 1) % nItems;
     if (keyPressed('Digit1')) { menuIndex = 0; unlockAudio(); newCouchGame(); }
     else if (keyPressed('Digit2')) { menuIndex = 1; showOnline(); }
-    else if (confirm) { unlockAudio(); if (menuIndex === 0) newCouchGame(); else showOnline(); }
+    else if (keyPressed('Digit3')) { location.href = 'params.html'; }
+    else if (confirm) { unlockAudio(); if (menuIndex === 0) newCouchGame(); else if (menuIndex === 1) showOnline(); else location.href = 'params.html'; }
   } else if (scene === 'couch' && world) {
     if (keyPressed('Escape') || keyPressed('KeyP') || padPressedAny([9])) scene = 'pause';
     else {
@@ -180,6 +196,11 @@ function update() {
     else if (keyPressed('Escape')) scene = 'title';
   } else if (scene === 'onlineGame') {
     if (keyPressed('Escape') || padPressedAny([9])) onlineMenu = !onlineMenu;
+    if (onlineMenu && net.room?.host === net.id) {
+      for (const [k, level] of [['Digit1', 'easy'], ['Digit2', 'medium'], ['Digit3', 'hard']]) {
+        if (keyPressed(k)) { net.send({ t: 'addAI', level }); onlineMenu = false; }
+      }
+    }
     if (onlineMenu && (keyPressed('KeyQ') || padPressedAny([1]))) {
       net.send({ t: 'leave' });
       onlineMenu = false;
@@ -216,7 +237,8 @@ function drawBackdrop() {
 
 const menuItems = [
   { label: 'COUCH  ·  2 players, one screen', y: 600 },
-  { label: 'ONLINE  ·  2–8 players', y: 680 },
+  { label: 'ONLINE  ·  2–8 players, AI players', y: 670 },
+  { label: 'PARAMETERS', y: 740 },
 ];
 
 function drawTitle() {
@@ -231,10 +253,11 @@ function drawTitle() {
     if (sel) { ctx.fillStyle = 'rgba(80,110,255,0.25)'; ctx.fillRect(560, m.y - 32, 800, 64); }
     drawText(ctx, (sel ? '▶ ' : '  ') + m.label, 960, m.y, 38, sel ? '#fff' : '#889', 'center', 'middle');
   });
-  drawText(ctx, 'P1: WASD · Space jump · F build/shoot      P2: arrows · K jump · L build/shoot', 960, 800, 22, '#ccc', 'center', 'middle');
-  drawText(ctx, 'Online: arrows move/steer/choose · Z jump · X build/shoot', 960, 760, 22, '#ffd21e', 'center', 'middle');
-  drawText(ctx, 'Gamepad: stick move/steer · A jump · X build/shoot · d-pad menu · Y grab ship', 960, 840, 20, '#9cf', 'center', 'middle');
-  drawText(ctx, 'Build a power generator first · hold W/↑ in space to grab any ship (enemy ships get captured)', 960, 880, 20, '#9a9', 'center', 'middle');
+  drawText(ctx, 'P1: WASD · Space jump · F build/shoot      P2: arrows · K jump · L build/shoot', 960, 820, 22, '#ccc', 'center', 'middle');
+  drawText(ctx, 'Online: arrows move/steer/choose · Z jump · X build/shoot', 960, 852, 22, '#ffd21e', 'center', 'middle');
+  drawText(ctx, 'Gamepad: stick move/steer · A jump · X build/shoot · d-pad menu · Y grab ship', 960, 884, 20, '#9cf', 'center', 'middle');
+  drawText(ctx, 'Build a power generator first · press jump again in the air and hold it for the jetpack (uses energy)', 960, 918, 20, '#9a9', 'center', 'middle');
+  drawText(ctx, 'Hold up/W in space to grab any ship — enemy ships get captured', 960, 948, 20, '#9a9', 'center', 'middle');
   const pads = gamepads().length;
   drawText(ctx, `${pads} gamepad${pads === 1 ? '' : 's'} connected · Esc pause · M mute`, 960, 1030, 16, '#777', 'center', 'middle');
 }
@@ -245,7 +268,7 @@ canvas.addEventListener('pointerdown', (e) => {
   const r = canvas.getBoundingClientRect();
   const y = ((e.clientY - r.top) / r.height) * H;
   const i = menuItems.findIndex((m) => Math.abs(m.y - y) < 36);
-  if (i === 0) newCouchGame(); else if (i === 1) showOnline();
+  if (i === 0) newCouchGame(); else if (i === 1) showOnline(); else if (i === 2) location.href = 'params.html';
 });
 
 function drawPause() {
@@ -303,6 +326,8 @@ function draw() {
       drawText(ctx, 'MENU', 960, 420, 80, '#fff', 'center', 'middle');
       drawText(ctx, 'Esc / Start  back to the game     Q / B  leave the match', 960, 520, 28, '#ccc', 'center', 'middle');
       drawText(ctx, '(the match keeps running while this menu is open)', 960, 570, 20, '#888', 'center', 'middle');
+      if (net.room?.host === net.id) drawText(ctx, 'Add an AI player now (the map grows):  1 easy   2 medium   3 hard', 960, 640, 26, '#ffd21e', 'center', 'middle');
+      drawText(ctx, `Invite more players with room code ${net.room?.code || ''} — they can join while the match runs`, 960, 690, 20, '#9cf', 'center', 'middle');
     }
     if (net.end) {
       const names = {};

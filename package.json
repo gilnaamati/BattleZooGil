@@ -6,6 +6,6 @@
   "engines": { "node": ">=18" },
   "scripts": {
     "start": "node server/server.js",
-    "test": "node tests/sim_scenarios.mjs && node tests/server_smoke.mjs 3"
+    "test": "node tests/sim_scenarios.mjs && node tests/server_smoke.mjs 3 && node tests/server_features.mjs"
   }
 }

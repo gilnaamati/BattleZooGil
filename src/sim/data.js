@@ -4,39 +4,68 @@
 
 export const GAME = {
   fps: 60,
+  maxPlayers: 8,
+  // ---- classic map (the original mirrored 2-player map)
   arenaWidth: 6000,
   arenaHeight: 2000,
   planetsPerSide: 8,
   buildingSpots: 104,
   buildingPDev: 6,
-  buildingCirc: 80,
-  planetsMinSpace: 300,
+  winNumber: 11,
+  // ---- random map (built from one rectangular area per player)
+  couchMapStyle: 'classic', // 'classic' | 'random'
+  onlineMapStyle: 'random', // 'classic' (2 players only) | 'random'
+  spotsPerPlayer: 104, // building spots created for every player (the original had 104 per side)
+  planetsPerPlayerMin: 6,
+  planetsPerPlayerMax: 10,
+  spotsPerPlanetMin: 6,
+  spotsPerPlanetMax: 20,
+  areaWidthMin: 2600, // each player's rectangle
+  areaWidthMax: 3400,
+  areaHeightMin: 1800,
+  areaHeightMax: 2400,
+  mapAspect: 1.8, // preferred width:height when arranging the player rectangles
+  mapCornerRadius: 700,
+  planetsMinSpace: 300, // min gap between planet surfaces when generating
+  edgeMinSpace: 250, // min gap between a planet and the map edge when generating
+  winShareRandom: 0.65, // share of all planets to hold for the win countdown (random maps)
+  allowJoinMidGame: true,
+  // ---- planets
+  buildingCirc: 80, // surface length per building spot (planet size = spots * this / PI)
   planetMass: 50,
   planetRange: 1000,
   planetSpriteSize: 250,
   planetPushRange: 10, // "atmosphere"
-  winNumber: 11,
-  maxPlayers: 8,
-  planetsPerPlayerRadial: 6, // 3+ players: planets per player wedge
-  winShareRadial: 0.5, // 3+ players: share of all planets needed to start the win countdown
+  planetRotationMax: 0.01, // degrees per frame (each planet gets a random speed up to this, either direction)
+  planetFactoryPush: 0.002, // push of each factory towards its planet's centre
+  planetRepelDistance: 350, // planets closer than this (surface gap) push each other apart
+  planetRepelForce: 0.01,
+  edgeRepelDistance: 250, // planets closer than this to the map edge are pushed inwards
+  edgeRepelForce: 0.01,
+  planetWeight: 10, // force / weight = acceleration (scaled by planet size)
+  planetDrag: 0.98,
+  planetMaxSpeed: 0.2, // px per frame
   winCountdownSeconds: 10,
-  // economy
+  // ---- economy
   resStart: 100,
   resMaxStart: 100,
   resMaxMax: 400, // RES_MAX_MAX macro
   resMaxRate: 0.4, // RES_MAX_RATE macro (per second)
   resRate: 1, // base income per second
-  // pilot
-  maxPressJumpTime: 40,
+  // ---- pilot
   playerMoveSpeed: 5,
   playerSpaceMoveSpeed: 30,
+  jumpFrames: 30, // every jump pushes for this many frames, however long the key is held
   ySelfPushAdd: 25,
   yPushFactor: 0.5,
   ySlowDownFactor: 0.4,
   ySlowDownAddition: 5,
+  jetpackForce: 0.3, // acceleration per frame while the jetpack fires
+  jetpackCost: 0.6, // reserve energy per frame (36 per second)
+  jetpackDirection: 'planet', // 'planet' = away from the nearest planet, 'screen' = up on screen
   shipPickupRadius: 80,
   drag: 0.99,
-  // ships
+  // ---- ships
   turnDrag: 0.8,
   minSpeed: 0.05,
   playerSpeedFactor: 1.2,
@@ -46,7 +75,11 @@ export const GAME = {
   structureRadius: 40, // min distance between buildings
   pickupOrderRange: 500,
   followOrderRange: 500,
-  // views
+  // ---- AI players (frames between decisions; lower = faster)
+  aiEasyReaction: 50,
+  aiMediumReaction: 22,
+  aiHardReaction: 8,
+  // ---- couch views / sound
   viewWidth: 960,
   viewHeight: 1080,
   maxSoundDist: 1200,
@@ -100,8 +133,39 @@ export const BULLETS = {
 export const COUCH_MENU_ORDER = [1, 2, 3, 4, 5, 6];
 /** Online build menu, top to bottom: most expensive at the top, cheapest at the bottom
  *  (cost, then upkeep as tie-break). */
-export const ONLINE_MENU_ORDER = [...BUILDINGS]
+export const menuOrderFor = (buildings) => [...buildings]
   .sort((a, b) => b.cost - a.cost || a.supply - b.supply)
   .map((b) => b.menu);
+export const ONLINE_MENU_ORDER = menuOrderFor(BUILDINGS);
+
+/**
+ * @typedef {{game: typeof GAME, buildings: BuildingDef[], ships: Record<string, ShipDef>,
+ *   bullets: Record<string, BulletDef>}} Config
+ */
+
+/**
+ * A full, independent copy of all game parameters with `overrides` applied. Overrides look like
+ * { game: {key: value}, buildings: {generator: {cost: 25}}, ships: {...}, bullets: {...} }.
+ * Unknown keys and values of the wrong type are ignored, numbers must be finite.
+ * @returns {Config}
+ */
+export function makeConfig(overrides = {}) {
+  const cfg = JSON.parse(JSON.stringify({ game: GAME, buildings: BUILDINGS, ships: SHIPS, bullets: BULLETS }));
+  const apply = (target, src) => {
+    if (!src || typeof src !== 'object') return;
+    for (const [k, v] of Object.entries(src)) {
+      if (!(k in target) || k === 'name' || k === 'menu') continue;
+      const cur = target[k];
+      if (typeof cur === 'number' && typeof v === 'number' && Number.isFinite(v)) target[k] = v;
+      else if (typeof cur === 'boolean' && typeof v === 'boolean') target[k] = v;
+      else if (typeof cur === 'string' && typeof v === 'string' && v.length < 40) target[k] = v;
+    }
+  };
+  apply(cfg.game, overrides.game);
+  for (const b of cfg.buildings) apply(b, overrides.buildings?.[b.name]);
+  for (const [n, d] of Object.entries(cfg.ships)) apply(d, overrides.ships?.[n]);
+  for (const [n, d] of Object.entries(cfg.bullets)) apply(d, overrides.bullets?.[n]);
+  return cfg;
+}
 
 export const STRUCTURE_RADIUS = 25; // hit radius of buildings

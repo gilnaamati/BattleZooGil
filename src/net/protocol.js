@@ -3,17 +3,19 @@
 //
 // client -> server
 //   {t:'hello', name, token?}              identify (token = rejoin after a disconnect)
-//   {t:'create'} | {t:'join', code} | {t:'leave'} | {t:'start'}
+//   {t:'create'} | {t:'join', code} | {t:'leave'} | {t:'start', params?}   params = host's parameter overrides
+//   {t:'addAI', level:'easy'|'medium'|'hard'} | {t:'removeAI', id}      (host only; works mid-game too)
 //   {t:'in', i:[bits, sx, sy]}             input; bits: up,down,left,right,jump,shoot,menuUp,menuDown
 //   {t:'ping', c}
 // server -> client
 //   {t:'welcome', id, token}
 //   {t:'room', code, host, state, players:[{id,name,team,on}]}
-//   {t:'start', team, init}                init = static map data (see encodeInit)
+//   {t:'start', team, init}                init = config + map (see encodeInit)
+//   {t:'map', ...}                         the map grew (a player joined mid-game), see encodeMap
 //   {t:'s', ...snapshot}                   see encodeSnapshot
 //   {t:'end', winner, stats}
 //   {t:'error', msg} | {t:'pong', c}
-import { SHIPS, BULLETS, BUILDINGS } from '../sim/data.js';
+import { SHIPS, BULLETS } from '../sim/data.js';
 
 export const SHIP_TYPES = Object.keys(SHIPS);
 export const BULLET_TYPES = Object.keys(BULLETS);
@@ -41,12 +43,17 @@ export function unpackInput(a) {
 }
 const clampAxis = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(-1, Math.min(1, v)) : 0);
 
-/** @param {import('../sim/world.js').World} w */
-export function encodeInit(w) {
+/** Map description (static planet data; positions/angles also come with every snapshot). @param {import('../sim/world.js').World} w */
+export function encodeMap(w) {
   return {
-    players: w.players, W: w.W, H: w.H, winNumber: w.winNumber,
+    t: 'map', mv: w.mapVersion, players: w.players, W: w.W, H: w.H, cornerR: w.map.cornerR, winNumber: w.winNumber,
     planets: w.planets.map((p) => [p.id, r0(p.x), r0(p.y), r1(p.size), p.frame, r0(p.angle), p.maxBuilding]),
   };
+}
+
+/** Everything a client needs at the start: the game's parameters, build-menu order and the map. @param {import('../sim/world.js').World} w */
+export function encodeInit(w) {
+  return { ...encodeMap(w), cfg: w.cfg, menuOrder: w.menuOrder || null };
 }
 
 /**
@@ -68,7 +75,8 @@ export function encodeSnapshot(w, team, events) {
       const g = w.ghostFor(p);
       return [p.team, r1(p.x), r1(p.y), r0(p.imageAngle), p.facing, ANIMS.indexOf(p.anim), r1(p.animFrame),
         STATES.indexOf(p.state), p.ship ? p.ship.id : 0, r0(p.res), r0(p.resMax), r1(p.resRate), p.resSupply,
-        p.resUsage, p.prodState, p.planets, p.selected, g ? [r0(g.x), r0(g.y), r0(g.angle)] : 0];
+        p.resUsage, p.prodState, p.planets, p.selected, g ? [r0(g.x), r0(g.y), r0(g.angle)] : 0,
+        p.jetpack ? r0(p.jetpackDir) : -1];
     }),
     sh: w.ships.filter((s) => near(s.x, s.y)).map((s) => [s.id, SHIP_TYPES.indexOf(s.def.name), s.team, r1(s.x), r1(s.y),
       r0(s.angle), r0(s.hp), s.pilotRef ? s.pilotRef.team : 0, s.loaded]),
@@ -77,10 +85,11 @@ export function encodeSnapshot(w, team, events) {
     pr: w.projectiles.filter((b) => near(b.x, b.y)).map((b) => [b.id, BULLET_TYPES.indexOf(b.def.name), b.team, r1(b.x), r1(b.y),
       r0(b.direction), r1(b.wiggle)]),
     mm: w.ships.map((s) => [r0(s.x / 20), r0(s.y / 20), s.team]),
-    pt: w.planets.map((p) => p.team),
+    mv: w.mapVersion,
+    pp: w.planets.map((p) => [r0(p.x), r0(p.y), r0(p.angle), p.team]),
     ck: clocksFor(w, team).map((c) => [Math.round(c.p * 1000) / 1000, c.n]),
     cd: w.countdown ? [w.countdown.team, w.countdown.count] : 0,
-    ev: events.filter((e) => e.type === 'message' ? e.team === team : near(e.x, e.y))
+    ev: events.filter((e) => e.type === 'message' ? e.team === team || e.team === 0 : near(e.x, e.y))
       .map((e) => e.type === 'message' ? e : { ...e, x: r0(e.x), y: r0(e.y) }),
   };
 }
@@ -88,10 +97,9 @@ export function encodeSnapshot(w, team, events) {
 /** Production clock progress + building count per building type (menu order) for one team. */
 export function clocksFor(w, team) {
   const clocks = w.clocks[team] || {};
-  return BUILDINGS.map((b) => ({
+  return w.cfg.buildings.map((b) => ({
     p: clocks[b.name] ?? 0,
     n: w.structures.reduce((k, s) => k + (s.team === team && s.def.name === b.name && !s.dead ? 1 : 0), 0),
   }));
 }
 
-export { BUILDINGS };

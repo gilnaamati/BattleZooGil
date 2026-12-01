@@ -1,6 +1,7 @@
 // Scenario checks for core mechanics. Usage: node tests/sim_scenarios.mjs
 import { World } from '../src/sim/world.js';
 import { BUILDINGS } from '../src/sim/data.js';
+import { Structure } from '../src/sim/structure.js';
 const mk = (o = {}) => ({ up: false, down: false, left: false, right: false, jump: false, shoot: false, sx: 0, sy: 0, ...o });
 let fails = 0;
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
@@ -31,6 +32,7 @@ ok(p1.state === 'on_planet', 'P1 lands again' + (p1.pusher === before ? ' (same 
 // 4. boarding an enemy ship captures it, and the pilot can fly it
 w = new World({ seed: 9 });
 const pil = w.pilots[0];
+pil.x = -200; pil.y = -200; // open space, away from every planet
 const enemy = w.spawnShip('dog_ship', 2, pil.x + 20, pil.y, null);
 w.step([mk({ up: true }), mk()]);
 ok(pil.ship === enemy && enemy.team === 1, 'P1 boards and captures a red dog ship');
@@ -74,6 +76,70 @@ for (let i = 0; i < 300; i++) w.step([mk(), mk()]);
   ok(wrapDown === 1 && p.selected === 6, `build menu wraps (down from 6 -> ${wrapDown}, up from 1 -> ${p.selected})`);
 }
 
+// 8. every jump is the same length, however long jump is held
+{
+  const height = (holdFrames) => {
+    const ww = new World({ seed: 31 });
+    for (let i = 0; i < 400; i++) ww.step([mk(), mk()]);
+    const pp = ww.pilots[0], P = pp.pusher;
+    let best = 0;
+    for (let f = 0; f < 60; f++) {
+      ww.step([mk({ jump: f < holdFrames }), mk()]);
+      best = Math.max(best, Math.hypot(pp.x - P.x, pp.y - P.y) - P.size / 2);
+    }
+    return Math.round(best);
+  };
+  const tap = height(1), hold = height(50);
+  ok(tap > 150 && tap === hold, `tap and hold jump equally high (${tap} vs ${hold} px)`);
+}
+
+// 9. jetpack: press again in the air, hold; burns energy; after running dry it needs a fresh press
+{
+  const ww = new World({ seed: 32 });
+  const pp = ww.pilots[0];
+  pp.x = -300; pp.y = -300; pp.res = 30; // in open space
+  ww.step([mk({ jump: true }), mk()]);
+  const used1 = 30 - pp.res;
+  let frames = 0;
+  for (let f = 0; f < 200; f++) { ww.step([mk({ jump: true }), mk()]); if (pp.jetpack) frames++; }
+  ok(used1 > 0 && !pp.jetpackArmed && frames > 40 && frames < 60, `jetpack burns energy fast (${frames} frames from 30 energy) and stops when it runs out`);
+  pp.res = 50; pp.x = -300; pp.y = -300; pp.hspeed = pp.vspeed = 0;
+  for (let f = 0; f < 10; f++) ww.step([mk({ jump: true }), mk()]);
+  ok(pp.res >= 50 && !pp.jetpack, 'with energy back, still holding jump does not restart the jetpack');
+  ww.step([mk(), mk()]); ww.step([mk({ jump: true }), mk()]);
+  ok(pp.res < 50 && pp.jetpack, 'a fresh press restarts it');
+}
+
+// 10. planets: turn slowly, factories push them, they keep apart and stay inside the map
+{
+  const ww = new World({ seed: 33, players: 4, mapStyle: 'random' });
+  const P = ww.planets[0], a0 = P.angle, x0 = P.x, y0 = P.y;
+  ok(ww.planets.length >= 4 * ww.cfg.game.planetsPerPlayerMin, `random 4-player map: ${ww.planets.length} planets, ${ww.W}x${ww.H}`);
+  const asym = ww.planets.some((p) => !ww.planets.some((q) => Math.abs(q.x - (ww.W - p.x)) < 2 && Math.abs(q.y - p.y) < 2));
+  ok(asym, 'map is not mirror-symmetric');
+  // put 3 factories on one side of planet 0
+  for (let k = 0; k < 3; k++) {
+    const ang = P.angle + k * P.buildingArc;
+    ww.structures.push(new Structure(ww.nextId(), BUILDINGS[1], 1, P, ang, P.x, P.y, ww.cfg.game));
+  }
+  let minGap = Infinity, outside = 0;
+  for (let f = 0; f < 3600; f++) {
+    ww.step([mk(), mk(), mk(), mk()]);
+    if (f % 60 === 0) for (let i = 0; i < ww.planets.length; i++) {
+      const a = ww.planets[i];
+      if (ww.outsideArena(a.x, a.y, -a.size / 2)) outside++;
+      for (let j = i + 1; j < ww.planets.length; j++) { const b = ww.planets[j]; minGap = Math.min(minGap, Math.hypot(a.x - b.x, a.y - b.y) - a.size / 2 - b.size / 2); }
+    }
+  }
+  const moved = Math.hypot(P.x - x0, P.y - y0), turned = Math.abs(((P.angle - a0 + 540) % 360) - 180);
+  const fac = ww.structures.find((s) => s.planet === P);
+  const onSurface = Math.abs(Math.hypot(fac.x - P.x, fac.y - P.y) - P.size / 2) < 1;
+  ok(moved > 5 && moved < 0.2 * 3600 + 1, `factory-pushed planet drifted ${Math.round(moved)} px in a minute (max speed respected)`);
+  ok(turned > 0 && turned <= ww.cfg.game.planetRotationMax * 3600 + 0.01, `planet turned ${turned.toFixed(1)}° in a minute`);
+  ok(onSurface, 'buildings stay on the moving planet surface');
+  ok(minGap > 0 && outside === 0, `planets never overlap (min gap ${Math.round(minGap)} px) and stay inside the map`);
+}
+
 // 7. win condition
 w = new World({ seed: 13 });
 for (const p of w.planets.slice(0, 11)) {
@@ -82,7 +148,7 @@ for (const p of w.planets.slice(0, 11)) {
 }
 w.structures = [];
 import('../src/sim/structure.js').then(({ Structure }) => {
-  for (const p of w.planets.slice(0, 11)) w.structures.push(new Structure(w.nextId(), BUILDINGS[0], 1, p, 0, p.x + p.size / 2, p.y));
+  for (const p of w.planets.slice(0, 11)) w.structures.push(new Structure(w.nextId(), BUILDINGS[0], 1, p, 0, p.x + p.size / 2, p.y, w.cfg.game));
   let f = 0;
   for (; f < 1200 && !w.winner; f++) w.step([mk(), mk()]);
   ok(w.winner === 1 && f > 590 && f < 700, `blue wins after holding 11 planets for 10s (frames=${f})`);

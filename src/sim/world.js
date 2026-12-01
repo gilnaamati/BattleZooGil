@@ -1,9 +1,9 @@
 // @ts-check
 // The simulation. No DOM, no rendering: step(inputs) advances one 60 Hz frame.
 // Event order mirrors GameMaker: begin step -> alarms -> step -> motion -> end step.
-import { GAME, BULLETS } from './data.js';
+import { makeConfig } from './data.js';
 import { Rng, pdist, ldx, ldy } from './gm.js';
-import { createMap } from './planets.js';
+import { createMap, expandMap, roundedRectSdf } from './planets.js';
 import { Pilot, EMPTY_INPUT } from './pilot.js';
 import { Ship } from './ship.js';
 import { Structure } from './structure.js';
@@ -13,21 +13,27 @@ import { Projectile, Blast } from './weapons.js';
 /** @typedef {{type:string, [k:string]:any}} SimEvent */
 
 export class World {
-  /** @param {{seed?:number, players?:number, menuOrder?:number[]}} [opts] */
+  /**
+   * @param {{seed?:number, players?:number, menuOrder?:number[], cfg?:import('./data.js').Config,
+   *   mapStyle?:'classic'|'random'}} [opts]
+   */
   constructor(opts = {}) {
+    /** all parameters for this game (see data.js makeConfig) */
+    this.cfg = opts.cfg || makeConfig();
+    const g = this.cfg.game;
+    this.menuOrder = opts.menuOrder;
     this.seed = opts.seed ?? (Date.now() >>> 0);
     this.rng = new Rng(this.seed);
     this._id = 1;
     this.frame = 0;
     /** @type {SimEvent[]} events produced during the last step (sounds, explosions, messages) */
     this.events = [];
-    const players = Math.max(1, Math.min(GAME.maxPlayers, opts.players ?? 2));
+    const players = Math.max(1, Math.min(g.maxPlayers, opts.players ?? 2));
     this.players = players;
-    const map = createMap(this.rng, () => this._id++, players);
+    const map = createMap(this.rng, () => this._id++, players, this.cfg, /** @type {any} */ (opts.mapStyle || g.couchMapStyle));
+    this.map = map;
     this.planets = map.planets;
-    this.W = map.W;
-    this.H = map.H;
-    this.winNumber = map.winNumber;
+    this.mapVersion = 1; // bumps whenever planets are added (players joining mid-game)
     /** @type {Pilot[]} */
     this.pilots = [];
     /** @type {Ship[]} */
@@ -50,14 +56,84 @@ export class World {
     this.clocks = {};
     /** @type {Record<number, {shipsBuilt:number, shipsLost:number, buildingsBuilt:number, buildingsLost:number}>} */
     this.stats = {};
-    for (let t = 1; t <= players; t++) {
-      this.clocks[t] = {};
-      this.stats[t] = { shipsBuilt: 0, shipsLost: 0, buildingsBuilt: 0, buildingsLost: 0 };
-      const sp = map.spawns[t - 1];
-      const pilot = new Pilot(this._id++, t, sp.x, sp.y);
-      if (opts.menuOrder) pilot.menuOrder = opts.menuOrder;
-      this.pilots.push(pilot);
+    for (let t = 1; t <= players; t++) this.addPilot(t, map.spawns[t - 1]);
+  }
+
+  get W() { return this.map.W; }
+  get H() { return this.map.H; }
+  get winNumber() { return this.map.winNumber; }
+
+  addPilot(team, sp) {
+    this.clocks[team] = {};
+    this.stats[team] = { shipsBuilt: 0, shipsLost: 0, buildingsBuilt: 0, buildingsLost: 0 };
+    const pilot = new Pilot(this._id++, team, sp.x, sp.y, this.cfg);
+    if (this.menuOrder) pilot.menuOrder = this.menuOrder;
+    this.pilots.push(pilot);
+    return pilot;
+  }
+
+  /** A player joins a running game: the map grows by one player area with that player's planets. */
+  addPlayer() {
+    const team = this.pilots.reduce((m, p) => Math.max(m, p.team), 0) + 1;
+    if (team > this.cfg.game.maxPlayers) return null;
+    const spawn = expandMap(this.rng, () => this._id++, this.cfg, this.map);
+    this.players = Math.max(this.players, team);
+    this.mapVersion++;
+    this.emit({ type: 'message', team: 0, text: 'A NEW PLAYER JOINED — THE MAP GREW', color: 'yellow' });
+    return this.addPilot(team, spawn);
+  }
+
+  /** true if (x,y) is more than `margin` outside the (rounded) arena */
+  outsideArena(x, y, margin = 0) {
+    return roundedRectSdf(x, y, this.W, this.H, this.map.cornerR).d > margin;
+  }
+
+  /**
+   * Planets drift and spin very slowly: factories push their planet (towards its centre, i.e. away from the
+   * factory's side), planets push each other and the map edge away, and a high weight + max speed keep it calm.
+   */
+  movePlanets() {
+    const g = this.cfg.game;
+    const fx = new Map(), fy = new Map();
+    for (const p of this.planets) { fx.set(p, 0); fy.set(p, 0); }
+    if (g.planetFactoryPush) {
+      for (const s of this.structures) {
+        if (s.dead || !s.def.buildUnit) continue;
+        fx.set(s.planet, fx.get(s.planet) + ldx(g.planetFactoryPush, s.angle + 180));
+        fy.set(s.planet, fy.get(s.planet) + ldy(g.planetFactoryPush, s.angle + 180));
+      }
     }
+    const ps = this.planets;
+    for (let i = 0; i < ps.length; i++) {
+      const a = ps[i];
+      for (let j = i + 1; j < ps.length; j++) {
+        const b = ps[j];
+        const d = Math.max(1, pdist(a.x, a.y, b.x, b.y));
+        const gap = d - a.size / 2 - b.size / 2;
+        if (gap >= g.planetRepelDistance) continue;
+        const f = g.planetRepelForce * (1 - gap / g.planetRepelDistance);
+        const ux = (a.x - b.x) / d, uy = (a.y - b.y) / d;
+        fx.set(a, fx.get(a) + ux * f); fy.set(a, fy.get(a) + uy * f);
+        fx.set(b, fx.get(b) - ux * f); fy.set(b, fy.get(b) - uy * f);
+      }
+      const e = roundedRectSdf(a.x, a.y, this.W, this.H, this.map.cornerR);
+      const edgeGap = -e.d - a.size / 2;
+      if (edgeGap < g.edgeRepelDistance) {
+        const f = g.edgeRepelForce * (1 - edgeGap / g.edgeRepelDistance);
+        fx.set(a, fx.get(a) - e.nx * f); fy.set(a, fy.get(a) - e.ny * f);
+      }
+    }
+    for (const p of ps) {
+      const weight = Math.max(0.001, g.planetWeight * (p.size / 300));
+      p.vx = (p.vx + fx.get(p) / weight) * g.planetDrag;
+      p.vy = (p.vy + fy.get(p) / weight) * g.planetDrag;
+      const sp = Math.hypot(p.vx, p.vy);
+      if (sp > g.planetMaxSpeed) { p.vx *= g.planetMaxSpeed / sp; p.vy *= g.planetMaxSpeed / sp; }
+      p.dx = p.vx; p.dy = p.vy; p.dAngle = p.rotSpeed;
+      p.x += p.vx; p.y += p.vy;
+      p.angle = (p.angle + p.rotSpeed + 360) % 360;
+    }
+    for (const s of this.structures) s.followPlanet();
   }
 
   nextId() { return this._id++; }
@@ -89,6 +165,7 @@ export class World {
     this.tickProduction();
 
     // ---- step + motion
+    this.movePlanets();
     for (const p of this.pilots) p.step(this);
     for (const s of this.ships) s.step();
     for (const pr of this.projectiles) pr.step(this);
@@ -190,7 +267,7 @@ export class World {
   buildStructure(pilot, def) {
     const slot = pilot.buildSlot();
     if (!slot) return;
-    const s = new Structure(this.nextId(), def, pilot.team, slot.planet, slot.angle, slot.x, slot.y);
+    const s = new Structure(this.nextId(), def, pilot.team, slot.planet, slot.angle, slot.x, slot.y, this.cfg.game);
     this.structures.push(s);
     pilot.res -= def.cost;
     this.stats[pilot.team].buildingsBuilt++;
@@ -198,7 +275,7 @@ export class World {
   }
 
   spawnShip(type, team, x, y, creator, sound = false) {
-    const s = new Ship(this.nextId(), type, team, x, y, creator);
+    const s = new Ship(this.nextId(), type, team, x, y, creator, this.cfg);
     this.ships.push(s);
     if (this.stats[team]) this.stats[team].shipsBuilt++;
     if (sound && s.def.sound) this.emit({ type: 'sound', name: s.def.sound, x, y });
@@ -208,7 +285,7 @@ export class World {
   /** shoot_bullet. Ships fire along their nose, turrets along aimDir. */
   shoot(src, dir) {
     const name = src.kind === 'ship' ? src.def.bullet : src.def.bullet;
-    const def = BULLETS[name];
+    const def = this.cfg.bullets[name];
     if (!def) return;
     const direction = dir ?? src.angle;
     let speed = def.speed;
@@ -290,7 +367,7 @@ export class World {
     const win = this.winNumber;
     const leader = this.pilots.find((p) => p.planets >= win);
     if (!this.countdown) {
-      if (leader) this.countdown = { team: leader.team, count: GAME.winCountdownSeconds, timer: 60 };
+      if (leader) this.countdown = { team: leader.team, count: this.cfg.game.winCountdownSeconds, timer: 60 };
       return;
     }
     const holder = this.pilots.find((p) => p.team === this.countdown?.team);

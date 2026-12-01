@@ -32,6 +32,10 @@ What was ported faithfully, and where the web version deliberately differs.
 | Gamepad | right stick only, LB jump, X shoot | either stick, A/LB jump, X/RB/RT shoot, d-pad menu, Y grab | |
 | Short key taps | could be missed | taps between frames are latched | |
 | Production timing | every factory had its own timer (first ship after 1/10 of the build time) | **one production clock per building type per player**: all buildings of a type produce together when it fills; it starts when the first one is built, runs at half speed in half production and freezes with no production (towers included) | decided with Gil, 30 Nov 2026 — readable "production clock" bar in the online build menu |
+| Jumping | holding jump made the jump higher (up to 40 frames) | **every jump is the same** (`jumpFrames`); pressing jump again in the air and holding it fires a **jetpack** that burns reserve energy and needs a fresh press after the energy runs out | decided with Gil, 1 Dec 2026 |
+| Planets | fixed | turn very slowly, factories push their planet towards its centre, planets repel each other and the map edge; heavy and speed-capped. Buildings and standing pilots move with them | decided with Gil, 1 Dec 2026 |
+| Online map | mirrored (2 players) / rotational (3–8) | random: one random-size rectangle per player arranged in rows, rounded corners, the same building spots per player split over a random number of planets; never symmetrical; grows when someone joins mid-game | decided with Gil, 1 Dec 2026 |
+| Parameters | hard-coded | every value editable on the Parameters page, per match (`makeConfig`) | |
 | Build menu | stopped at the first/last item | wraps around (up from the top → bottom, down from the bottom → top); online the menu is ordered most expensive (top) → cheapest (bottom), couch keeps the original order | decided with Gil |
 | Visuals | — | faint ownership ring around planets, ring around piloted ships, "P1/P2" labels | readability |
 

@@ -7,7 +7,8 @@ animal-ship factories and fight for control of the map. Hold the majority of the
 **Play:** https://gilnaamati.github.io/BattleZooGil/
 
 - **Couch** — 2 players on one screen (split screen), keyboard and/or gamepads. Works offline.
-- **Online** — 2–8 players, free-for-all, each on their own device. Uses the public server
+- **Online** — 2–8 players, free-for-all, each on their own device, plus AI players (easy / medium / hard). The map
+  is generated from one random area per player, and players or AIs can join a running match (the map grows). Uses the public server
   **https://battlezoo.onrender.com** (Render free plan, Frankfurt): if nobody played for 15 min it needs ~1 min to wake up.
 
 ## Controls
@@ -16,12 +17,20 @@ animal-ship factories and fight for control of the map. Hold the majority of the
 |---|---|---|---|
 | Walk / steer ship | A / D | ← / → | left stick (or d-pad) |
 | Build menu / thrust | W / S | ↑ / ↓ | d-pad up/down · stick to steer ships |
-| Jump (hold = higher) | Space or \` | K or Right Shift | A or LB |
+| Jump (all jumps are equal) | Space or \` | K or Right Shift | A or LB |
+| Jetpack (in the air: press jump again and hold) | Space or \` | K or Right Shift | A or LB |
 | Build / shoot | F or 1 | L or Enter | X, RB or RT |
 | Grab a ship (in space) | hold W | hold ↑ | Y / stick up |
 
 **Online:** arrows move / steer / choose, **Z** = jump (leave a ship), **X** = build / shoot. The on-screen key guide
 shows what each key does right now. Esc / P / Start = pause (online: menu) · M = mute.
+
+**Jetpack:** while in the air, press jump again and keep holding it — a steady push away from the nearest planet.
+It burns reserve energy fast; when the energy runs out it stops, and you have to let go and press again.
+
+**Parameters:** the title screen's *Parameters* page lists every game value in foldable sections (map, planets,
+economy, jump/jetpack, AI, every building/ship/weapon). Changes are saved in your browser; couch games use them and
+an online host's values are sent to the server for that match.
 
 **How to play:** build a **power generator** first (factories cost upkeep; without enough generators production
 slows or stops). Factories spawn AI ships that patrol and attack. Jump into space and hold Up near any ship —

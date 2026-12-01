@@ -1,0 +1,205 @@
+// @ts-check
+// The parameters page: every game parameter in foldable sections, saved as overrides in this browser.
+import { GAME, BUILDINGS, SHIPS, BULLETS } from '../sim/data.js';
+import { loadOverrides, saveOverrides, countChanged } from './params.js';
+
+/** [title, [key, label, help][]] — sections of the general game parameters
+ * @type {[string, string[][]][]} */
+const SECTIONS = [
+  ['Online map (random, grows with the players)', [
+    ['onlineMapStyle', 'Online map style', '"random" = built from player areas (any player count). "classic" = original mirrored map, 2 players only'],
+    ['spotsPerPlayer', 'Building spots per player', 'Every player\'s area gets this many building spots in total (the original had 104 per side)'],
+    ['planetsPerPlayerMin', 'Planets per player — min', 'The spots are split over a random number of planets in this range'],
+    ['planetsPerPlayerMax', 'Planets per player — max', ''],
+    ['spotsPerPlanetMin', 'Spots per planet — min', 'Smallest planet (planet size grows with its spots)'],
+    ['spotsPerPlanetMax', 'Spots per planet — max', 'Biggest planet'],
+    ['areaWidthMin', 'Player area width — min', 'Each player adds a rectangle of random size to the map'],
+    ['areaWidthMax', 'Player area width — max', ''],
+    ['areaHeightMin', 'Player area height — min', ''],
+    ['areaHeightMax', 'Player area height — max', ''],
+    ['mapAspect', 'Preferred map shape (width : height)', 'Used to arrange the player areas in rows, and to decide where a mid-game player\'s area is added'],
+    ['mapCornerRadius', 'Map corner rounding', ''],
+    ['planetsMinSpace', 'Distance between planets', 'Minimum gap between planet surfaces when the map is made (also used by the classic map)'],
+    ['edgeMinSpace', 'Distance to the map edge', 'Minimum gap between a planet and the map edge when the map is made'],
+    ['winShareRandom', 'Planets needed to win (share)', 'Share of all planets you must hold for the countdown, e.g. 0.65 = 65 %'],
+    ['allowJoinMidGame', 'Allow joining a running match', 'A player (or AI) joining mid-game adds one more player area to the map'],
+  ]],
+  ['Classic map (couch / 2 players)', [
+    ['couchMapStyle', 'Couch map style', '"classic" = the original mirrored map, "random" = the online map generator'],
+    ['arenaWidth', 'Arena width', ''], ['arenaHeight', 'Arena height', ''],
+    ['planetsPerSide', 'Planets per side', ''], ['buildingSpots', 'Building spots per side', ''],
+    ['buildingPDev', 'Planet size variation (spots)', ''], ['winNumber', 'Planets needed to win', ''],
+  ]],
+  ['Planets', [
+    ['buildingCirc', 'Surface per building spot', 'Planet diameter = spots × this ÷ π'],
+    ['planetMass', 'Gravity mass', ''], ['planetRange', 'Gravity range', ''], ['planetPushRange', 'Atmosphere height', 'How close a pilot must be to stand on the planet'],
+    ['planetRotationMax', 'Rotation speed — max (°/frame)', 'Each planet turns at a random speed up to this, either direction'],
+    ['planetFactoryPush', 'Factory push', 'Each factory pushes its planet towards the planet\'s centre (away from the factory\'s side)'],
+    ['planetRepelDistance', 'Planet repel distance', 'Planets closer than this push each other apart'],
+    ['planetRepelForce', 'Planet repel force', ''],
+    ['edgeRepelDistance', 'Edge repel distance', 'Planets closer than this to the map edge are pushed back in'],
+    ['edgeRepelForce', 'Edge repel force', ''],
+    ['planetWeight', 'Weight', 'Higher = forces move planets less (scaled by planet size)'],
+    ['planetDrag', 'Drag', 'Velocity kept per frame (0.98 = loses 2 % per frame)'],
+    ['planetMaxSpeed', 'Max speed (px/frame)', ''],
+  ]],
+  ['Rules & economy', [
+    ['maxPlayers', 'Max players', ''], ['winCountdownSeconds', 'Win countdown (seconds)', ''],
+    ['resStart', 'Starting energy', ''], ['resMaxStart', 'Starting max energy', ''], ['resMaxMax', 'Max energy cap', ''],
+    ['resMaxRate', 'Max energy growth / second', ''], ['resRate', 'Base income / second', ''],
+  ]],
+  ['Pilot, jump & jetpack', [
+    ['playerMoveSpeed', 'Walk speed', ''], ['playerSpaceMoveSpeed', 'Jump sideways angle (°)', 'Jumping while walking tilts the jump by this much'],
+    ['jumpFrames', 'Jump length (frames)', 'Every jump pushes this long, however long jump is held'],
+    ['ySelfPushAdd', 'Jump push', ''], ['yPushFactor', 'Jump release from the ground', ''],
+    ['ySlowDownFactor', 'Jump push decay', ''], ['ySlowDownAddition', 'Jump push base', ''],
+    ['jetpackForce', 'Jetpack push / frame', 'Press jump again in the air and hold it'],
+    ['jetpackCost', 'Jetpack energy / frame', '× 60 = energy per second'],
+    ['jetpackDirection', 'Jetpack direction', '"planet" = away from the nearest planet, "screen" = straight up on screen'],
+    ['shipPickupRadius', 'Grab-a-ship distance', ''], ['drag', 'Pilot drag', ''],
+  ]],
+  ['Ships (general)', [
+    ['turnDrag', 'Turn drag', ''], ['minSpeed', 'Min speed', ''], ['playerSpeedFactor', 'Piloted speed bonus', ''],
+    ['playerTurnFactor', 'Piloted turn factor', ''], ['roomMinWrap', 'Lost outside the map after', ''],
+    ['hitTestInterval', 'Hit test every (frames)', ''], ['structureRadius', 'Min distance between buildings', ''],
+    ['pickupOrderRange', 'Pick-up call range', ''], ['followOrderRange', 'Escort range', ''],
+  ]],
+  ['AI players', [
+    ['aiEasyReaction', 'Easy — frames between decisions', ''], ['aiMediumReaction', 'Medium — frames between decisions', ''],
+    ['aiHardReaction', 'Hard — frames between decisions', ''],
+  ]],
+];
+const CHOICES = { onlineMapStyle: ['random', 'classic'], couchMapStyle: ['classic', 'random'], jetpackDirection: ['planet', 'screen'] };
+const SKIP_TABLE_KEYS = new Set(['name', 'menu', 'sprite', 'label', 'sound', 'buildUnit', 'bullet', 'targets', 'type']);
+
+let ov = loadOverrides();
+const $ = (s) => /** @type {HTMLElement} */ (document.querySelector(s));
+
+function getOv(group, sub, key) {
+  return sub ? ov[group]?.[sub]?.[key] : ov[group]?.[key];
+}
+function setOv(group, sub, key, value) {
+  if (sub) { ov[group] ||= {}; ov[group][sub] ||= {}; if (value === undefined) delete ov[group][sub][key]; else ov[group][sub][key] = value; }
+  else { ov[group] ||= {}; if (value === undefined) delete ov[group][key]; else ov[group][key] = value; }
+  saveOverrides(ov);
+  ov = loadOverrides();
+  refreshCounts();
+}
+
+/** one parameter row */
+function row(group, sub, key, def, label, help) {
+  const r = document.createElement('div');
+  r.className = 'row';
+  const id = `p-${group}-${sub || ''}-${key}`;
+  const lab = document.createElement('label');
+  lab.htmlFor = id;
+  lab.innerHTML = `${label || key}<span class="key">${key}</span>`;
+  let input;
+  if (typeof def === 'boolean') {
+    input = document.createElement('select');
+    for (const v of ['true', 'false']) input.add(new Option(v, v));
+  } else if (CHOICES[key]) {
+    input = document.createElement('select');
+    for (const v of CHOICES[key]) input.add(new Option(v, v));
+  } else {
+    input = document.createElement('input');
+    input.type = 'number';
+    input.step = 'any';
+  }
+  input.id = id;
+  const cur = getOv(group, sub, key);
+  input.value = String(cur ?? def);
+  const mark = () => r.classList.toggle('changed', getOv(group, sub, key) !== undefined);
+  input.addEventListener('change', () => {
+    let v = typeof def === 'boolean' ? input.value === 'true' : typeof def === 'number' ? Number(input.value) : input.value;
+    if (typeof def === 'number' && !Number.isFinite(v)) v = def;
+    setOv(group, sub, key, v === def ? undefined : v);
+    input.value = String(v);
+    mark();
+  });
+  const reset = document.createElement('button');
+  reset.className = 'reset';
+  reset.title = `reset to ${def}`;
+  reset.textContent = '↺';
+  reset.onclick = () => { setOv(group, sub, key, undefined); input.value = String(def); mark(); };
+  const h = document.createElement('div');
+  h.className = 'help';
+  h.innerHTML = `${help || ''} <span class="def">default ${def}</span>`;
+  r.append(lab, input, reset, h);
+  mark();
+  return r;
+}
+
+function section(title, rows, nested = false) {
+  const d = document.createElement('details');
+  const s = document.createElement('summary');
+  s.innerHTML = `<span>${title}</span><span class="n"></span><span class="sp"></span>`;
+  const box = document.createElement('div');
+  box.className = 'rows';
+  rows.forEach((r) => box.append(r));
+  d.append(s, box);
+  if (nested) d.classList.add('nested');
+  return d;
+}
+
+function table(title, group, entries, labelOf) {
+  const outer = section(title, []);
+  for (const [name, def] of entries) {
+    const rows = Object.entries(def)
+      .filter(([k, v]) => !SKIP_TABLE_KEYS.has(k) && (typeof v === 'number' || typeof v === 'boolean'))
+      .map(([k, v]) => row(group, name, k, v, k, ''));
+    outer.querySelector('.rows')?.append(section(labelOf(name, def), rows, true));
+  }
+  return outer;
+}
+
+function build() {
+  const root = $('#sections');
+  root.innerHTML = '';
+  const listed = new Set();
+  for (const [title, keys] of SECTIONS) {
+    root.append(section(title, keys.map(([k, label, help]) => { listed.add(k); return row('game', null, k, GAME[k], label, help); })));
+  }
+  const other = Object.keys(GAME).filter((k) => !listed.has(k));
+  if (other.length) root.append(section('Other', other.map((k) => row('game', null, k, GAME[k], k, ''))));
+  root.append(table('Buildings', 'buildings', BUILDINGS.map((b) => [b.name, b]), (n, d) => d.label));
+  root.append(table('Ships', 'ships', Object.entries(SHIPS), (n) => n.replace('_', ' ')));
+  root.append(table('Weapons', 'bullets', Object.entries(BULLETS), (n) => n.replace('_', ' ')));
+  refreshCounts();
+}
+
+/** changed-value counters on every section header */
+function refreshCounts() {
+  const n = countChanged(ov);
+  $('#count').textContent = n ? `${n} changed` : 'all defaults';
+  document.querySelectorAll('details').forEach((d) => {
+    const k = d.querySelectorAll('.row.changed').length;
+    const span = d.querySelector(':scope > summary .n');
+    if (span) span.textContent = k ? `${k} changed` : '';
+  });
+}
+document.addEventListener('change', () => setTimeout(refreshCounts, 0));
+document.addEventListener('click', (e) => { if (/** @type {HTMLElement} */ (e.target).classList?.contains('reset')) setTimeout(refreshCounts, 0); });
+
+$('#resetAll').onclick = () => {
+  if (!countChanged(ov)) return;
+  if (!confirm('Put every parameter back to its default?')) return;
+  ov = {}; saveOverrides(ov); build();
+};
+$('#expand').onclick = () => {
+  const open = $('#expand').textContent === 'open all';
+  document.querySelectorAll('details').forEach((d) => { /** @type {HTMLDetailsElement} */ (d).open = open; });
+  $('#expand').textContent = open ? 'close all' : 'open all';
+};
+$('#export').onclick = async () => {
+  const txt = JSON.stringify(ov, null, 1);
+  try { await navigator.clipboard.writeText(txt); $('#export').textContent = 'copied!'; } catch { prompt('Copy these parameters:', txt); }
+  setTimeout(() => { $('#export').textContent = 'export'; }, 1500);
+};
+$('#import').onclick = () => {
+  const txt = prompt('Paste exported parameters (JSON):');
+  if (!txt) return;
+  try { ov = JSON.parse(txt) || {}; saveOverrides(ov); ov = loadOverrides(); build(); } catch { alert('That is not valid parameter JSON.'); }
+};
+
+build();

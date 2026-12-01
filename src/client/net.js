@@ -1,6 +1,6 @@
 // @ts-check
 // Online client: WebSocket connection, lobby state, and snapshot interpolation into a ViewModel.
-import { SHIPS, BULLETS, BUILDINGS } from '../sim/data.js';
+import { makeConfig, ONLINE_MENU_ORDER } from '../sim/data.js';
 import { SHIP_TYPES, BULLET_TYPES, ANIMS, STATES, packInput } from '../net/protocol.js';
 
 /** @typedef {import('./viewmodel.js').ViewModel} ViewModel */
@@ -136,14 +136,26 @@ export class NetClient {
         this.snaps = [];
         this.offset = NaN;
         this.pendingEvents = [];
-        this.planetsStatic = m.init.planets.map(([id, x, y, size, frame, angle]) => ({ id, x, y, size, frame, angle, team: 0 }));
+        this.cfg = m.init.cfg || makeConfig();
+        this.applyMap(m.init);
         break;
+      case 'map': this.applyMap(m); return;
       case 's': this.addSnapshot(m); return; // no UI change needed
       case 'end': this.end = m; break;
       case 'error': this.error = m.msg; break;
       case 'pong': this.ping = Math.round(performance.now() - m.c); return;
     }
     this.onChange();
+  }
+
+  /** static map data (planet sizes etc.); positions come with every snapshot */
+  applyMap(m) {
+    this.map = { W: m.W, H: m.H, cornerR: m.cornerR || 0, winNumber: m.winNumber, players: m.players, mv: m.mv };
+    const old = new Map((this.planetsStatic || []).map((p) => [p.id, p]));
+    this.planetsStatic = m.planets.map(([id, x, y, size, frame, angle]) => {
+      const o = old.get(id);
+      return o ? Object.assign(o, { size, frame }) : { id, x, y, size, frame, angle, team: 0 };
+    });
   }
 
   get playing() { return !!(this.init && this.room && this.room.state === 'playing'); }
@@ -154,7 +166,7 @@ export class NetClient {
     this.offset = Number.isNaN(this.offset) ? sample : this.offset + (sample - this.offset) * 0.05;
     if (sample > this.offset) this.offset += (sample - this.offset) * 0.3; // snapshots arriving "early" pull the clock forward faster
     const byId = (arr) => { const o = new Map(); for (const e of arr) o.set(e[0], e); return o; };
-    this.snaps.push({ f: m.f, pl: m.pl, sh: byId(m.sh), st: m.st, pr: byId(m.pr), mm: m.mm, pt: m.pt, cd: m.cd, ck: m.ck || [] });
+    this.snaps.push({ f: m.f, pl: m.pl, sh: byId(m.sh), st: m.st, pr: byId(m.pr), mm: m.mm, pp: m.pp || [], cd: m.cd, ck: m.ck || [] });
     while (this.snaps.length > 30) this.snaps.shift();
     for (const e of m.ev) this.pendingEvents.push({ f: m.f, e });
   }
@@ -187,6 +199,7 @@ export class NetClient {
     const events = [];
     while (this.pendingEvents.length && this.pendingEvents[0].f <= rf) events.push(this.pendingEvents.shift().e);
 
+    const cfg = this.cfg;
     const names = {};
     for (const p of this.room?.players || []) if (p.team) names[p.team] = p.name;
     const pilots = b.pl.map((q) => {
@@ -200,27 +213,34 @@ export class NetClient {
         selected: q[16], ghost: g ? { x: g[0], y: g[1], angle: g[2] } : null,
         ship: shipRow ? { name: SHIP_TYPES[shipRow[1]], hp: shipRow[6] } : null,
         clocks: q[0] === this.team ? clockLerp(a.ck, b.ck, t) : undefined,
+        jetpack: q[18] ?? -1,
       };
     });
     const ships = [];
     for (const q of b.sh.values()) {
       const p = a.sh.get(q[0]) || q;
-      ships.push({ id: q[0], def: SHIPS[SHIP_TYPES[q[1]]], team: q[2], x: lerp(p[3], q[3], t), y: lerp(p[4], q[4], t),
+      ships.push({ id: q[0], def: cfg.ships[SHIP_TYPES[q[1]]], team: q[2], x: lerp(p[3], q[3], t), y: lerp(p[4], q[4], t),
         angle: lerpAngle(p[5], q[5], t), hp: q[6], pilotTeam: q[7], loaded: q[8] });
     }
     const projectiles = [];
     for (const q of b.pr.values()) {
       const p = a.pr.get(q[0]) || q;
-      projectiles.push({ def: BULLETS[BULLET_TYPES[q[1]]], team: q[2], x: lerp(p[3], q[3], t), y: lerp(p[4], q[4], t),
+      projectiles.push({ def: cfg.bullets[BULLET_TYPES[q[1]]], team: q[2], x: lerp(p[3], q[3], t), y: lerp(p[4], q[4], t),
         direction: lerpAngle(p[5], q[5], t), wiggle: q[6] });
     }
-    const structures = b.st.map((q) => ({ def: BUILDINGS[q[1]], team: q[2], x: q[3], y: q[4], angle: q[5], hp: q[6],
+    const structures = b.st.map((q) => ({ def: cfg.buildings[q[1]], team: q[2], x: q[3], y: q[4], angle: q[5], hp: q[6],
       active: !!q[7], gunDir: q[8] }));
-    this.planetsStatic.forEach((p, i) => { p.team = b.pt[i]; });
+    // planets drift and spin: interpolate their positions too
+    this.planetsStatic.forEach((p, i) => {
+      const q = b.pp[i], o = a.pp[i] || q;
+      if (!q) return;
+      p.x = lerp(o[0], q[0], t); p.y = lerp(o[1], q[1], t); p.angle = lerpAngle(o[2], q[2], t); p.team = q[3];
+    });
     return {
       events,
       vm: {
-        W: this.init.W, H: this.init.H, players: this.init.players, winNumber: this.init.winNumber,
+        W: this.map.W, H: this.map.H, players: this.map.players, winNumber: this.map.winNumber,
+        cfg, cornerR: this.map.cornerR, menuOrder: this.init.menuOrder || ONLINE_MENU_ORDER,
         planets: this.planetsStatic, pilots, ships, structures, projectiles,
         minimap: b.mm.map((m) => ({ x: m[0] * 20, y: m[1] * 20, team: m[2] })),
         countdown: b.cd ? { team: b.cd[0], count: b.cd[1] } : null,

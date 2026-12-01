@@ -5,6 +5,10 @@
 - No build step, no npm dependencies: plain ES modules + Canvas 2D. Keep it that way unless asked.
 - `src/sim/` must stay DOM-free and deterministic (use `world.rng`, never `Math.random`) — it will run on a
   multiplayer server. Rendering/input/audio live in `src/client/`.
+- Parameters are per match: sim code reads `world.cfg` / `this.g` (built by `makeConfig(overrides)` in data.js),
+  never the GAME/BUILDINGS/SHIPS/BULLETS constants directly; the client renders from `vm.cfg`. New parameters go
+  in data.js GAME **and** in a section of `src/client/params-page.js` (otherwise they land in "Other").
+- AI players: `src/sim/ai.js`, run by the server (`tests/ai_match.mjs` plays AI-vs-AI headless).
 - Before committing: `node tests/sim_scenarios.mjs` must pass; `npx tsc -p jsconfig.json` should be clean.
 - Design docs and decisions are in `docs/` (mirrored in the claude.ai "Battlezoo" project). Record deviations
   from the original in `docs/08-port-notes.md`.

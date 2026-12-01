@@ -51,6 +51,18 @@ Region: one EU server is fine to start.
   frameless bars on one energy scale (top of the Abomination box = its cost + upkeep), reserves bar 2× wide with a
   green line for the energy gained per second, compact keyboard-shaped key guide.
 
+## v2 additions (1 Dec 2026)
+- **Random map per player count** (`src/sim/planets.js`): each player gets a rectangle of random size (defaults
+  2600–3400 × 1800–2400), arranged in rows close to a 1.8:1 shape (3 players → one row, 4 → 2×2, 5 → 2+3 …), rounded
+  corners. Every player gets `spotsPerPlayer` (104) building spots split over 6–10 random planets. Win = hold 65 %.
+- **Joining mid-game**: humans (room code) or AIs (host, Esc menu 1/2/3) join a running match; the map grows by a
+  strip on the right or bottom; the server sends a `map` message and snapshots carry `mv` (map version).
+- **Planets move**: positions/angles are in every snapshot (`pp`) and interpolated by the client.
+- **AI players** (`src/sim/ai.js`, server-side): produce the same key presses as a human. Easy/medium/hard differ in
+  reaction time, building choices, expansion and jetpack use. Hosts add/remove them in the lobby.
+- **Per-match parameters**: the host's overrides travel with `start`; the server builds the match config with
+  `makeConfig` (unknown keys ignored) and sends the full config to every client in `init.cfg`.
+
 ## Not yet (next steps)
 - **Client-side prediction** for your own pilot/ship (currently input → screen ≈ RTT + 117 ms). Biggest
   feel improvement for players far from the server.

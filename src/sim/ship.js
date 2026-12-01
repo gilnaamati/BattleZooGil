@@ -1,6 +1,5 @@
 // @ts-check
 // Port of obj_u_ship_01 + init_ship / apply_controls / set_move_ship / ai_* scripts.
-import { GAME, SHIPS } from './data.js';
 import { ldx, ldy, pdir, pdist, compareAngles } from './gm.js';
 
 /** @typedef {import('./world.js').World} World */
@@ -8,8 +7,10 @@ import { ldx, ldy, pdir, pdist, compareAngles } from './gm.js';
 
 export class Ship {
   /** @param {string} type */
-  constructor(id, type, team, x, y, creator) {
-    const d = SHIPS[type];
+  /** @param {import('./data.js').Config} cfg */
+  constructor(id, type, team, x, y, creator, cfg) {
+    const d = cfg.ships[type];
+    this.g = cfg.game;
     this.id = id;
     this.kind = 'ship';
     this.def = d;
@@ -46,8 +47,8 @@ export class Ship {
     this.ctl = { up: false, down: false, left: false, right: false, shoot: false };
     const pilot = this.pilotRef;
     if (pilot) {
-      this.maxSpeed = this.def.maxSpeed * GAME.playerSpeedFactor;
-      this.turnMax = this.def.turnMax * GAME.playerTurnFactor;
+      this.maxSpeed = this.def.maxSpeed * this.g.playerSpeedFactor;
+      this.turnMax = this.def.turnMax * this.g.playerTurnFactor;
       const c = pilot.ctl;
       const raw = pilot.in;
       if (Math.hypot(raw.sx, raw.sy) > 0.5) {
@@ -71,8 +72,7 @@ export class Ship {
         case 'picking_up': this.aiPickup(world); break;
       }
     }
-    const m = GAME.roomMinWrap;
-    if (this.x < -m || this.x > world.W + m || this.y < -m || this.y > world.H + m) this.hp = -100;
+    if (world.outsideArena(this.x, this.y, this.g.roomMinWrap)) this.hp = -100;
   }
 
   /** Alarms (fire / patrol / carrier build / lifespan). */
@@ -103,10 +103,10 @@ export class Ship {
     if (c.right) { this.tSpeed -= d.turnAccel; if (this.tSpeed < 0) this.tSpeed += this.tSpeed * 0.5; }
 
     this.angle += this.tSpeed;
-    this.tSpeed *= GAME.turnDrag;
+    this.tSpeed *= this.g.turnDrag;
     if (this.tSpeed > this.turnMax) this.tSpeed = this.turnMax;
     if (this.tSpeed < -this.turnMax) this.tSpeed = -this.turnMax;
-    if (Math.abs(this.speed) < GAME.minSpeed) this.speed = 0; else this.speed *= GAME.drag;
+    if (Math.abs(this.speed) < this.g.minSpeed) this.speed = 0; else this.speed *= this.g.drag;
     if (this.speed > this.maxSpeed) this.speed = this.maxSpeed;
     if (this.speed < -this.maxSpeed) this.speed = -this.maxSpeed;
     this.angle = ((this.angle % 360) + 360) % 360;
@@ -192,12 +192,12 @@ export class Ship {
   /** ai_check_follow: my captain is flying a ship fast nearby -> escort it */
   checkFollow(world) {
     const cap = this.captain(world);
-    return !!(cap && cap.ship && cap.ship !== this && pdist(cap.x, cap.y, this.x, this.y) < GAME.followOrderRange && cap.ship.speed > 1);
+    return !!(cap && cap.ship && cap.ship !== this && pdist(cap.x, cap.y, this.x, this.y) < this.g.followOrderRange && cap.ship.speed > 1);
   }
 
   /** ai_check_pickup: my captain floats in space holding Up -> come and get him */
   checkPickup(world) {
     const cap = this.captain(world);
-    return !!(cap && !cap.ship && cap.ctl && cap.ctl.up && cap.state === 'in_space' && pdist(cap.x, cap.y, this.x, this.y) < GAME.pickupOrderRange);
+    return !!(cap && !cap.ship && cap.ctl && cap.ctl.up && cap.state === 'in_space' && pdist(cap.x, cap.y, this.x, this.y) < this.g.pickupOrderRange);
   }
 }

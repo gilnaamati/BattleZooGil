@@ -9,7 +9,8 @@
   $7/month Starter if that gets annoying).
 
 ## Still open
-0. Win share for 3–8 player free-for-all: currently 50 % of planets — too hard / too easy?
+0. Win share on random maps: currently 65 % of all planets (parameter `winShareRandom`) — too hard / too easy?
+0. Jetpack direction: away from the nearest planet (chosen) or straight up on screen? Both are a parameter.
 1. Faithful look (current) or modernise visuals later?
 2. Shorter matches for online (target 10–15 min)?
 3. Keep ship lifespans? Bring back the "talk dirty" speech bubbles?

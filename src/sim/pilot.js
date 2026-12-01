@@ -1,6 +1,6 @@
 // @ts-check
 // Port of obj_man_2 (the bunny pilot) + player_controls / count_res / add_res / build_structure.
-import { GAME, BUILDINGS, COUCH_MENU_ORDER } from './data.js';
+import { COUCH_MENU_ORDER } from './data.js';
 import { ldx, ldy, pdir, pdist, compareAngles } from './gm.js';
 
 /** @typedef {import('./world.js').World} World */
@@ -17,8 +17,10 @@ import { ldx, ldy, pdir, pdist, compareAngles } from './gm.js';
 export const EMPTY_INPUT = Object.freeze({ up: false, down: false, left: false, right: false, jump: false, shoot: false, sx: 0, sy: 0 });
 
 export class Pilot {
-  /** @param {number} id @param {number} team */
-  constructor(id, team, x, y) {
+  /** @param {number} id @param {number} team @param {import('./data.js').Config} cfg */
+  constructor(id, team, x, y, cfg) {
+    this.cfg = cfg;
+    this.g = cfg.game;
     this.id = id;
     this.kind = 'pilot';
     this.team = team;
@@ -37,17 +39,19 @@ export class Pilot {
     this.xSelf = 0; this.ySelf = 0;
     this.selfMoving = false;
     this.jumpAngle = 0;
-    this.jumpLegal = false;
     this.spaceDownTime = 0;
+    this.jumpTimer = 0; // frames of jump push left (every jump is the same)
+    this.jetpackArmed = false; // set by a fresh jump press in the air; cleared on release or when energy runs out
+    this.jetpack = false; // firing this frame (for drawing)
     /** @type {Ship|null} null = not on a ship (legacy: my_ship = self) */
     this.ship = null;
     this.selected = 1; // building menu 1..6
     /** build menu order as shown on screen, top to bottom (menu numbers) */
     this.menuOrder = COUCH_MENU_ORDER;
     // economy
-    this.res = GAME.resStart;
-    this.resMax = GAME.resMaxStart;
-    this.resRate = GAME.resRate;
+    this.res = this.g.resStart;
+    this.resMax = this.g.resMaxStart;
+    this.resRate = this.g.resRate;
     this.resSupply = 0;
     this.resUsage = 0;
     this.prodState = 0; // 0 full, 1 low, 2 none
@@ -65,7 +69,7 @@ export class Pilot {
     this.animFrame = 0;
   }
 
-  get building() { return BUILDINGS[this.selected - 1]; }
+  get building() { return this.cfg.buildings[this.selected - 1]; }
 
   /** Translate raw input (incl. analog stick) into the legacy up/down/left/right flags. */
   readControls(world, /** @type {PlayerInput} */ raw) {
@@ -141,20 +145,24 @@ export class Pilot {
     this.state = this.pusher ? 'on_planet' : 'in_space';
     this.xVec = xNew; this.yVec = yNew;
 
-    if (c.right) { this.xSelf += GAME.playerMoveSpeed; this.selfMoving = true; }
-    if (c.left) { this.xSelf -= GAME.playerMoveSpeed; this.selfMoving = true; }
+    if (c.right) { this.xSelf += this.g.playerMoveSpeed; this.selfMoving = true; }
+    if (c.left) { this.xSelf -= this.g.playerMoveSpeed; this.selfMoving = true; }
     if (this.xSelf < 0) this.facing = -1; else if (this.xSelf > 0) this.facing = 1;
 
     if (this.pressed.jump) {
-      if (this.ship) world.leaveShip(this);
-      let a = 0;
-      if (c.left) a += GAME.playerSpaceMoveSpeed;
-      if (c.right) a -= GAME.playerSpaceMoveSpeed;
-      if (this.state === 'on_planet') {
+      if (this.ship) {
+        world.leaveShip(this); // this press only leaves the ship
+      } else if (this.state === 'on_planet') {
+        let a = 0;
+        if (c.left) a += this.g.playerSpaceMoveSpeed;
+        if (c.right) a -= this.g.playerSpaceMoveSpeed;
         this.jumpAngle = this.imageAngle + 90 + a;
+        this.jumpTimer = this.g.jumpFrames;
+        this.spaceDownTime = 0;
         this.state = 'jumping';
-        this.jumpLegal = true;
         world.emit({ type: 'sound', name: 'jump', x: this.x, y: this.y });
+      } else {
+        this.jetpackArmed = true; // a fresh press in the air starts the jetpack
       }
     }
 
@@ -166,22 +174,37 @@ export class Pilot {
       if (this.pressed.shoot && this.canBuild(world)) world.buildStructure(this, this.building);
     }
 
-    if (c.jump) {
-      if (this.jumpLegal && this.spaceDownTime < GAME.maxPressJumpTime) {
-        this.spaceDownTime++;
-        this.ySelf += GAME.ySelfPushAdd / (this.spaceDownTime * GAME.ySlowDownFactor) + GAME.ySlowDownAddition;
-        this.pushFactor *= GAME.yPushFactor;
-        this.selfMoving = true;
-        this.state = 'jumping';
+    // every jump is the same: the original push curve runs for jumpFrames frames, held or not
+    if (this.jumpTimer > 0) {
+      this.jumpTimer--;
+      this.spaceDownTime++;
+      this.ySelf += this.g.ySelfPushAdd / (this.spaceDownTime * this.g.ySlowDownFactor) + this.g.ySlowDownAddition;
+      this.pushFactor *= this.g.yPushFactor;
+      this.selfMoving = true;
+      this.state = 'jumping';
+    }
+
+    // jetpack: hold jump in the air after a fresh press; burns reserve energy; when the energy runs out
+    // it stays off until jump is released and pressed again
+    this.jetpack = false;
+    if (!c.jump || this.ship) this.jetpackArmed = false;
+    if (this.jetpackArmed && this.state !== 'on_planet') {
+      if (this.res <= 0) {
+        this.jetpackArmed = false;
+      } else {
+        let dir = 90; // screen up
+        if (this.g.jetpackDirection !== 'screen' && nearest) dir = pdir(nearest.x, nearest.y, this.x, this.y);
+        this.xVec += ldx(this.g.jetpackForce, dir);
+        this.yVec += ldy(this.g.jetpackForce, dir);
+        this.res = Math.max(0, this.res - this.g.jetpackCost);
+        this.jetpack = true;
+        this.jetpackDir = dir;
       }
-    } else {
-      this.jumpLegal = false;
-      this.spaceDownTime = 0;
     }
 
     // grab a nearby ship: in space, Up held, jump not held
     if (!this.ship && !c.jump && this.state === 'in_space' && c.up) {
-      const s = world.nearestShip(this.x, this.y, GAME.shipPickupRadius);
+      const s = world.nearestShip(this.x, this.y, this.g.shipPickupRadius);
       if (s && s.hp > 0 && !s.pilotRef) world.boardShip(this, s);
     }
   }
@@ -190,8 +213,9 @@ export class Pilot {
   buildSlot() {
     const p = this.pusher;
     if (!p) return null;
-    const a = pdir(p.x, p.y, this.x, this.y);
-    const ang = Math.round(a / p.buildingArc) * p.buildingArc;
+    // slots are fixed on the planet's surface, so they turn with the planet
+    const rel = pdir(p.x, p.y, this.x, this.y) - p.angle;
+    const ang = p.angle + Math.round(rel / p.buildingArc) * p.buildingArc;
     return { planet: p, angle: ang, x: p.x + ldx(p.size / 2, ang), y: p.y + ldy(p.size / 2, ang) };
   }
 
@@ -200,7 +224,7 @@ export class Pilot {
     if (this.state !== 'on_planet' || !this.pusher || this.ship) return false;
     if (this.res < this.building.cost) return false;
     for (const s of world.structures) {
-      if (pdist(this.x, this.y, s.x, s.y) <= GAME.structureRadius) return false;
+      if (pdist(this.x, this.y, s.x, s.y) <= this.g.structureRadius) return false;
     }
     return true;
   }
@@ -209,14 +233,20 @@ export class Pilot {
   step(/** @type {World} */ world) {
     const xr = ldx(this.xSelf, this.imageAngle) + ldx(this.ySelf, this.jumpAngle);
     const yr = ldy(this.xSelf, this.imageAngle) + ldy(this.ySelf, this.jumpAngle);
-    this.hspeed = (this.hspeed + this.xVec) * GAME.drag;
-    this.vspeed = (this.vspeed + this.yVec) * GAME.drag;
+    this.hspeed = (this.hspeed + this.xVec) * this.g.drag;
+    this.vspeed = (this.vspeed + this.yVec) * this.g.drag;
     if (this.hspeed !== 0 || this.vspeed !== 0) this.direction = pdir(0, 0, this.hspeed, this.vspeed);
     this.imageAngle = this.direction + 90;
     this.hspeed -= this.hspeed * this.pushFactor;
     this.vspeed -= this.vspeed * this.pushFactor;
 
     const pl = this.pusher;
+    if (pl && (pl.dx || pl.dy || pl.dAngle)) {
+      // ride along with the planet's drift and rotation
+      const ox = this.x - (pl.x - pl.dx), oy = this.y - (pl.y - pl.dy);
+      const r = Math.hypot(ox, oy), a = pdir(0, 0, ox, oy) + pl.dAngle;
+      this.x = pl.x + ldx(r, a); this.y = pl.y + ldy(r, a);
+    }
     if (!pl) {
       this.x += xr; this.y += yr;
     } else if (pdist(pl.x, pl.y, this.x, this.y) - pl.size / 2 < 2) {
@@ -256,8 +286,8 @@ export class Pilot {
 
   /** Alarm 0 every second: add_res */
   addRes() {
-    if (this.resMax < GAME.resMaxStart) this.resMax = GAME.resMaxStart;
-    if (this.resMax >= GAME.resMaxMax) this.resMax = GAME.resMaxMax; else this.resMax += GAME.resMaxRate;
+    if (this.resMax < this.g.resMaxStart) this.resMax = this.g.resMaxStart;
+    if (this.resMax >= this.g.resMaxMax) this.resMax = this.g.resMaxMax; else this.resMax += this.g.resMaxRate;
     if (this.res <= this.resMax) this.res += this.resRate;
     if (this.res >= this.resMax) this.res = Math.round(this.resMax);
   }
@@ -269,7 +299,7 @@ export class Pilot {
     this.planets = world.planets.filter((p) => p.team === this.team).length;
     this.resUsage = 0;
     this.resSupply = 0;
-    let rate = GAME.resRate;
+    let rate = this.g.resRate;
     const mine = world.structures.filter((s) => s.team === this.team);
     // production state first (legacy computed it inside the loop, same result)
     if (true) {

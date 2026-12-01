@@ -1,7 +1,6 @@
 // @ts-check
 // Renderer: couch split-screen (original dashboard art) and online full-screen view with its own HUD.
 // Everything is drawn from a ViewModel (see viewmodel.js), so local and online games share this code.
-import { GAME, BUILDINGS, ONLINE_MENU_ORDER } from '../sim/data.js';
 import { ldx, ldy, pdist } from '../sim/gm.js';
 import { SPRITES, drawSprite, teamSheet } from './assets.js';
 
@@ -134,16 +133,24 @@ function drawView(ctx, vm, focus, port) {
     ctx.fillRect(s.x, s.y, s.s, s.s);
   }
   ctx.globalAlpha = 1;
-  ctx.strokeStyle = 'rgba(120,80,200,0.25)';
-  ctx.lineWidth = 4;
+  const G = vm.cfg.game;
+  // arena edge (rounded corners on random maps) and, dashed, the line where ships are lost
+  const rr = (m, r) => {
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(-m, -m, vm.W + 2 * m, vm.H + 2 * m, Math.max(0, r + m)); else ctx.rect(-m, -m, vm.W + 2 * m, vm.H + 2 * m);
+  };
+  ctx.strokeStyle = 'rgba(140,110,230,0.35)';
+  ctx.lineWidth = 3;
+  rr(0, vm.cornerR || 0); ctx.stroke();
+  ctx.strokeStyle = 'rgba(120,80,200,0.2)';
   ctx.setLineDash([20, 20]);
-  ctx.strokeRect(-GAME.roomMinWrap, -GAME.roomMinWrap, vm.W + 2 * GAME.roomMinWrap, vm.H + 2 * GAME.roomMinWrap);
+  rr(G.roomMinWrap, vm.cornerR || 0); ctx.stroke();
   ctx.setLineDash([]);
 
   // planets (depth 200)
   for (const p of vm.planets) {
     if (!inView(p.x, p.y, p.size)) continue;
-    const sc = p.size / GAME.planetSpriteSize;
+    const sc = p.size / G.planetSpriteSize;
     drawSprite(ctx, 'spr_planet_purple2', p.frame, p.x, p.y, sc, sc, p.angle);
     if (p.team) {
       ctx.strokeStyle = colorOf(p.team);
@@ -175,9 +182,9 @@ function drawView(ctx, vm, focus, port) {
     ctx.strokeStyle = 'rgba(255,255,255,0.2)';
     ctx.lineWidth = 1;
     for (const s of vm.structures) {
-      if (pdist(s.x, s.y, p.x, p.y) < 90) { ctx.beginPath(); ctx.arc(s.x, s.y, GAME.structureRadius, 0, Math.PI * 2); ctx.stroke(); }
+      if (pdist(s.x, s.y, p.x, p.y) < 90) { ctx.beginPath(); ctx.arc(s.x, s.y, G.structureRadius, 0, Math.PI * 2); ctx.stroke(); }
     }
-    if (p.ghost) unit(ctx, BUILDINGS[p.selected - 1].sprite, p.team, p.ghost.x, p.ghost.y, 1, 1, p.ghost.angle, 0.3);
+    if (p.ghost) unit(ctx, vm.cfg.buildings[p.selected - 1].sprite, p.team, p.ghost.x, p.ghost.y, 1, 1, p.ghost.angle, 0.3);
   }
 
   // pilots (depth 0)
@@ -185,6 +192,23 @@ function drawView(ctx, vm, focus, port) {
     if (p.onShip || !inView(p.x, p.y, 60)) continue;
     const base = { run: 'spr_bunny_run', stand: 'spr_bunny_stand', jump: 'spr_bunny_jumping', drop: 'spr_bunny_drop' }[p.anim] || 'spr_bunny_drop';
     const sheet = p.team === 2 ? base + '_red' : teamSheet(base, p.team);
+    if (p.jetpack !== undefined && p.jetpack >= 0) {
+      // jetpack flame, pointing away from the push direction
+      const fl = 18 + rnd() * 14, back = p.jetpack + 180;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      /** @type {{len:number,w:number,col:string}[]} */
+      const flames = [{ len: fl, w: 9, col: 'rgba(255,120,20,0.85)' }, { len: fl * 0.6, w: 5, col: 'rgba(255,240,120,0.95)' }];
+      for (const { len, w, col } of flames) {
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.moveTo(p.x + ldx(w, back + 90), p.y + ldy(w, back + 90));
+        ctx.lineTo(p.x + ldx(len + 10, back), p.y + ldy(len + 10, back));
+        ctx.lineTo(p.x + ldx(w, back - 90), p.y + ldy(w, back - 90));
+        ctx.fill();
+      }
+      ctx.restore();
+    }
     drawSprite(ctx, sheet, p.animFrame, p.x, p.y, p.facing, 1, p.imageAngle);
     ctx.fillStyle = colorOf(p.team);
     ctx.font = `bold 14px ${FONT}`;
@@ -251,7 +275,9 @@ const messages = {};
 export function addMessages(events) {
   for (const e of events) {
     if (e.type !== 'message') continue;
-    messages[e.team] = { text: e.text, color: e.color === 'red' ? '#ff3b3b' : e.color === 'green' ? '#3cff3c' : '#ffe600', t: 120 };
+    const m = { text: e.text, color: e.color === 'red' ? '#ff3b3b' : e.color === 'green' ? '#3cff3c' : '#ffe600', t: 120 };
+    if (e.team === 0) for (let t = 1; t <= 8; t++) messages[t] = { ...m };
+    else messages[e.team] = m;
   }
 }
 function drawMessage(ctx, team, x, y) {
@@ -280,7 +306,7 @@ const HUD = {
 /** @param {CanvasRenderingContext2D} ctx @param {ViewModel} vm */
 function drawDashboard(ctx, vm) {
   drawSprite(ctx, 'spr_gui', 0, 0, 0);
-  BUILDINGS.forEach((b, i) => {
+  vm.cfg.buildings.forEach((b, i) => {
     const y = 780 + i * 46;
     text(ctx, String(b.cost), 262, y, 13, '#fff', 'right');
     text(ctx, String(b.cost), 1660, y, 13, '#fff', 'left');
@@ -408,7 +434,7 @@ const short = (b) => b.label.toLowerCase().replace(' factory', '').replace('powe
 
 /** what each key does right now, from the player's situation */
 function keyActions(vm, mine) {
-  const B = BUILDINGS;
+  const B = vm.cfg.buildings;
   const none = '—';
   if (mine.onShip) {
     return { up: 'thrust', down: 'reverse', left: 'turn left', right: 'turn right', x: 'fire', z: 'jump out of ship' };
@@ -419,15 +445,16 @@ function keyActions(vm, mine) {
     if (mine.ghost) x = `build ${short(cur)}`;
     else if (mine.res < cur.cost) x = `build — need ${cur.cost} energy`;
     else x = 'build — no room here, walk on';
-    return { up: 'scroll building selection up', down: 'scroll building selection down', left: 'walk left', right: 'walk right', x, z: 'jump (hold = higher)' };
+    return { up: 'scroll building selection up', down: 'scroll building selection down', left: 'walk left', right: 'walk right', x, z: 'jump' };
   }
+  const jet = mine.jetpack >= 0 ? 'jetpack firing (uses energy)' : mine.res > 0 ? 'press + hold: jetpack (uses energy)' : 'jetpack — no energy';
   if (mine.state === 'jumping') {
-    return { up: none, down: none, left: 'steer left', right: 'steer right', x: none, z: 'hold to fly higher' };
+    return { up: none, down: none, left: 'steer left', right: 'steer right', x: none, z: jet };
   }
   // drifting in space
   let near = false;
-  for (const s of vm.ships) if (Math.hypot(s.x - mine.x, s.y - mine.y) < GAME.shipPickupRadius + s.def.radius && !s.pilotTeam) near = true;
-  return { up: near ? 'grab this ship' : 'hold: call your ships', down: none, left: 'drift left', right: 'drift right', x: none, z: none };
+  for (const s of vm.ships) if (Math.hypot(s.x - mine.x, s.y - mine.y) < vm.cfg.game.shipPickupRadius + s.def.radius && !s.pilotTeam) near = true;
+  return { up: near ? 'grab this ship' : 'hold: call your ships', down: none, left: 'drift left', right: 'drift right', x: none, z: jet };
 }
 
 function keyCap(ctx, x, y, label, lit, color, w = 26) {
@@ -499,11 +526,11 @@ export function renderOnline(ctx, vm, me, extra = {}) {
   const barsW = resW + 2 * rateW;
   const bx0 = W - 20 - barsW;
   const mx = bx0 - 10 - mw;
-  const order = ONLINE_MENU_ORDER;
+  const order = vm.menuOrder;
   const menuTop = base - 6 * (rowH + 4) + 4;
 
   // bar scale: the top of the most expensive building's box = its build cost + upkeep
-  const topDef = BUILDINGS[order[0] - 1];
+  const topDef = vm.cfg.buildings[order[0] - 1];
   const pxPerEnergy = (base - menuTop) / (topDef.cost + Math.abs(topDef.supply));
   const production = Math.max(0, mine.resSupply + 1);
   const consumption = Math.max(0, production - mine.resRate);
@@ -532,7 +559,7 @@ export function renderOnline(ctx, vm, me, extra = {}) {
   // build menu (narrow, tall): most expensive at the top
   const prodColor = CLOCK_COLORS[mine.prodState] || CLOCK_COLORS[0];
   order.forEach((menu, row) => {
-    const i = menu - 1, b = BUILDINGS[i];
+    const i = menu - 1, b = vm.cfg.buildings[i];
     const y = menuTop + row * (rowH + 4);
     const sel = mine.selected === menu;
     const afford = mine.res >= b.cost;
