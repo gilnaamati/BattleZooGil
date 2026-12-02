@@ -16,34 +16,34 @@ export const GAME = {
   couchMapStyle: 'classic', // 'classic' | 'circular' | 'rectangle'
   onlineMapStyle: 'circular', // 'circular' | 'rectangle' | 'classic' (2 players only)
   // ---- circular map: a circle of territory per player, arranged on the edge of a common circle
-  // (distances cut by 12 % = 25 % less area on 2 Dec 2026, same planets and building spots)
+  // (distances cut by 12 % on 2 Dec 2026, then moved 60 % of the way back: ~5 % shorter than the original values)
   // (value = base + perPlayer × number of players, where a parameter has a per-player part)
-  playerCircleRadiusMin: 1010, // radius of each player's starting territory (the same for all players)
-  playerCircleRadiusMax: 1230,
-  playerCircleRadiusPerPlayer: -35, // more players -> smaller territories
-  playerCircleRadiusFloor: 615,
-  playerCircleGap: 220, // min gap between neighbouring player territories
-  commonRadiusMin: 440, // radius of the common circle the territories sit on (grows with players)
-  commonRadiusMax: 790,
-  commonRadiusPerPlayer: 195,
+  playerCircleRadiusMin: 1094, // radius of each player's starting territory (the same for all players)
+  playerCircleRadiusMax: 1332,
+  playerCircleRadiusPerPlayer: -38, // more players -> smaller territories
+  playerCircleRadiusFloor: 666,
+  playerCircleGap: 238, // min gap between neighbouring player territories
+  commonRadiusMin: 476, // radius of the common circle the territories sit on (grows with players)
+  commonRadiusMax: 856,
+  commonRadiusPerPlayer: 210,
   commonPlanetsMin: 1, // neutral planets in the common area
   commonPlanetsMax: 3,
   commonPlanetsPerPlayer: 0.75,
   commonSpotsBase: 18, // building spots in the common area
   commonSpotsPerPlayer: 7,
-  centerPlanetDensity: 1.3, // neutral planets per million px² filling the middle, inside the ring of territories (0 = none)
+  centerPlanetDensity: 1.1, // neutral planets per million px² filling the middle, inside the ring of territories (0 = none)
   centerFillRadius: 0.9, // the middle reaches this share of the way out to the territories' centres
   centerSpotsMin: 5, // building spots of each middle planet
   centerSpotsMax: 20,
   giantPlanetsMin: 1, // huge planets near the centre (part of the middle planets), each guarded by neutral towers
   giantPlanetsMax: 2,
-  giantSpotsMin: 30,
-  giantSpotsMax: 40,
-  giantTurretsMin: 3, // neutral towers on every giant planet
-  giantTurretsMax: 4,
-  planetJitterMin: 220, // every planet is then moved a random distance in a random direction (organic look)
-  planetJitterMax: 790,
-  mapEdgeMargin: 760, // the round map encloses the farthest planet plus this margin
+  giantSpotsMin: 22,
+  giantSpotsMax: 30,
+  giantTurretsMin: 6, // neutral towers on every giant planet
+  giantTurretsMax: 8,
+  planetJitterMin: 238, // every planet is then moved a random distance in a random direction (organic look)
+  planetJitterMax: 856,
+  mapEdgeMargin: 904, // the round map encloses the farthest planet plus this margin
   spotsPerPlayer: 78, // building spots created for every player (the original had 104 per side; cut by 25 % on 2 Dec 2026)
   planetsPerPlayerMin: 6,
   planetsPerPlayerMax: 10,
@@ -55,7 +55,7 @@ export const GAME = {
   areaHeightMax: 2400,
   mapAspect: 1.8, // preferred width:height when arranging the player rectangles
   mapCornerRadius: 700,
-  planetsMinSpace: 265, // min gap between planet surfaces when generating
+  planetsMinSpace: 286, // min gap between planet surfaces when generating
   edgeMinSpace: 250, // min gap between a planet and the map edge when generating
   winShareRandom: 0.65, // share of all planets to hold for the win countdown (random maps)
   allowJoinMidGame: true,
@@ -67,7 +67,7 @@ export const GAME = {
   planetPushRange: 10, // "atmosphere"
   planetRotationMax: 0.004, // degrees per frame (each planet gets a random speed up to this, either direction)
   planetFactoryPush: 0.000012, // push of each factory towards its planet's centre
-  planetRepelDistance: 260, // planets closer than this (surface gap) push each other apart
+  planetRepelDistance: 308, // planets closer than this (surface gap) push each other apart
   planetRepelForce: 0.002,
   edgeRepelDistance: 250, // planets closer than this to the map edge are pushed inwards
   edgeRepelForce: 0.01,
