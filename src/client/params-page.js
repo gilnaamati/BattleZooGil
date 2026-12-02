@@ -51,7 +51,9 @@ const SECTIONS = [
     ['mapCornerRadius', 'Map corner rounding', ''],
     ['planetsMinSpace', 'Distance between planets', 'Minimum gap between planet surfaces when the map is made (also used by the classic map)'],
     ['edgeMinSpace', 'Distance to the map edge', 'Minimum gap between a planet and the map edge when the map is made'],
-    ['winShareRandom', 'Planets needed to win (share)', 'Share of all planets you must hold for the countdown, e.g. 0.65 = 65 %'],
+    ['winShareRandom', 'Planets needed to win (share, 2 players)', 'Share of all planets you must hold for the countdown with 2 players, e.g. 0.65 = 65 %'],
+    ['winSharePerPlayer', 'Share change per extra player', '-0.05 = 5 % less for every player beyond 2 (4 players 55 %, 6 players 45 %)'],
+    ['winShareMin', 'Share never below', ''],
     ['allowJoinMidGame', 'Allow joining a running match', 'A player (or AI) joining mid-game adds one more player area to the map'],
   ]],
   ['Classic map (couch / 2 players)', [
@@ -102,6 +104,9 @@ const SECTIONS = [
   ['Rules & economy', [
     ['winByShare', 'Win by holding a share of the planets', 'Hold the share (Planets needed to win) for the win countdown. Also on the title screen and in the lobby: Win conditions'],
     ['winCountdownSeconds', 'Win countdown (seconds)', ''],
+    ['winByDominance', 'Win by dominance', 'Hold more than (ratio) × the planets of all other players together, for the win countdown'],
+    ['winDominanceRatio', 'Dominance ratio', '2 = more than twice the planets of everyone else together'],
+    ['winDominanceMinShare', 'Dominance needs at least', 'Share of all planets (so an early 1-planet lead doesn\'t count)'],
     ['winByTime', 'Win by time limit', 'When the time runs out, whoever holds the most planets wins; a tie plays on (overtime) until it breaks. If both win conditions are off, the share stays on'],
     ['timeLimitMinutes', 'Time limit (minutes)', ''],
     ['maxPlayers', 'Max players', ''],

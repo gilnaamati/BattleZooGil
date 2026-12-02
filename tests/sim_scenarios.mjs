@@ -297,6 +297,29 @@ import('../src/sim/structure.js').then(({ Structure }) => {
   let f = 0;
   for (; f < 1200 && !w.winner; f++) w.step([mk(), mk()]);
   ok(w.winner === 1 && f > 590 && f < 700, `blue wins after holding 11 planets for 10s (frames=${f})`);
+
+  // 7b. the share needed to win shrinks with more players (down to winShareMin)
+  const shares = [2, 4, 6, 8].map((n) => new World({ seed: 3, players: n, mapStyle: 'random' }).winShare);
+  ok(Math.abs(shares[0] - 0.65) < 1e-9 && Math.abs(shares[1] - 0.55) < 1e-9 && Math.abs(shares[2] - 0.45) < 1e-9 && shares[3] < shares[2],
+    `win share by players: ${shares.map((x) => x.toFixed(2)).join(' / ')}`);
+  const floor = new World({ seed: 3, players: 8, mapStyle: 'random', cfg: makeConfig({ game: { winShareMin: 0.5 } }) });
+  ok(floor.winShare === 0.5, `win share never drops below winShareMin (${floor.winShare})`);
+
+  // 7c. dominance: more than double everyone else's planets together (and at least winDominanceMinShare) wins
+  const domRun = (on) => {
+    const d = new World({ seed: 21, players: 3, mapStyle: 'random', cfg: makeConfig({ game: { winByDominance: on } }) });
+    d.structures = [];
+    const k = Math.ceil(d.planets.length * d.cfg.game.winDominanceMinShare) + 1;
+    for (const p of d.planets.slice(0, k)) d.structures.push(new Structure(d.nextId(), BUILDINGS[0], 1, p, 0, p.x + p.size / 2, p.y, d.cfg.game));
+    let g = 0;
+    for (; g < 900 && !d.winner; g++) d.step([mk(), mk(), mk()]);
+    return { d, g, k };
+  };
+  const dom = domRun(true);
+  ok(dom.d.winner === 1 && dom.d.winReason === 'dominance' && dom.k < dom.d.winNumber,
+    `dominance win: ${dom.k} planets (< ${dom.d.winNumber} share) vs none for the others → team 1 wins by dominance after ${dom.g} frames`);
+  const noDom = domRun(false);
+  ok(!noDom.d.winner, `no dominance win when winByDominance is off`);
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
   process.exit(fails ? 1 : 0);
 });

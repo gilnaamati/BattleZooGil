@@ -373,6 +373,17 @@ function drawBuildWheel(ctx, vm, p) {
   ctx.fillStyle = p.res >= selCost ? '#fff' : '#ff6b6b';
   ctx.fillText(sel.label, px + 16, labelY - 9);
   ctx.fillText(`-${selCost}⚡${sel.supply ? `  ${sel.supply > 0 ? '+' : ''}${sel.supply}/s` : ''}`, px + 16, labelY + 9);
+  // reserves under the wheel
+  const ey = p.y + WHEEL_R + WHEEL_RING + 16;
+  ctx.font = `bold 18px ${FONT}`;
+  ctx.textAlign = 'center';
+  ctx.fillStyle = 'rgba(6,4,26,0.6)';
+  ctx.fillRect(p.x - 78, ey - 14, 156, 28);
+  ctx.fillStyle = '#ffd21e';
+  ctx.fillText(`⚡ ${Math.floor(p.res)}`, p.x - 12, ey);
+  ctx.font = `bold 13px ${FONT}`;
+  ctx.fillStyle = '#99a';
+  ctx.fillText(`/ ${Math.round(p.resMax)}`, p.x + 46, ey + 1);
   ctx.restore();
 }
 
@@ -451,6 +462,13 @@ export function text(ctx, str, x, y, size, color, align = 'left', baseline = 'to
   ctx.textAlign = /** @type {CanvasTextAlign} */ (align);
   ctx.textBaseline = /** @type {CanvasTextBaseline} */ (baseline);
   ctx.fillText(str, x, y);
+}
+
+/** like text(), but shrinks the font (down to 9 px) so the line fits in maxW */
+function fitText(ctx, str, x, y, size, color, maxW) {
+  ctx.font = `bold ${size}px ${FONT}`;
+  const tw = ctx.measureText(str).width;
+  text(ctx, str, x, y, tw > maxW ? Math.max(9, Math.floor(size * maxW / tw * 10) / 10) : size, color);
 }
 
 /** is the planet-share win condition on? (both off counts as share on, like the sim) */
@@ -560,6 +578,7 @@ export function renderCouch(ctx, vm) {
   if (p1) drawView(ctx, vm, p1, { x: 0, y: 0, w: 960, h: 1080, anchorY: 360, me: 1 });
   if (p2) drawView(ctx, vm, p2, { x: 960, y: 0, w: 960, h: 1080, anchorY: 360, me: 2 });
   drawDashboard(ctx, vm);
+  drawPlanetBar(ctx, vm, 660, 80, 600, 20);
 }
 
 // ---------- online: full screen + HUD ----------
@@ -655,25 +674,80 @@ function drawKeyGuide(ctx, vm, mine, held, me) {
   const acts = keyActions(vm, mine);
   const k = 26, g = 3; // key size, gap
   const lineCol = (a, on) => (a === '—' ? '#556' : on ? '#fff' : '#bcc');
-  const w = 660, h = 74, x0 = Math.round(W / 2 - w / 2) - 140, y0 = H - h - 14;
+  // drawn at 1.5× size, centred between the minimap (left) and the build menu (right)
+  const S = 1.5, w = 660, h = 74;
+  const X0 = Math.round((460 + 1675 - w * S) / 2), Y0 = H - h * S - 14;
+  ctx.save();
+  ctx.translate(X0, Y0);
+  ctx.scale(S, S);
+  const x0 = 0, y0 = 0;
   panel(ctx, x0, y0, w, h, 0.72);
   // left: Z X (bottom keyboard row) with their two actions next to them
   const zx = x0 + 12, zy = y0 + (h - k) / 2;
   keyCap(ctx, zx, zy, 'Z', !!held.z, colorOf(me));
   keyCap(ctx, zx + k + g, zy, 'X', !!held.x, colorOf(me));
   const lx = zx + 2 * k + g + 10;
-  text(ctx, `Z ${acts.z}`, lx, y0 + 18, 13, lineCol(acts.z, held.z));
-  text(ctx, `X ${acts.x}`, lx, y0 + 40, 13, lineCol(acts.x, held.x));
   // right: inverted-T arrows with their four actions next to them
   const ax = x0 + 300, ay = y0 + 9;
+  fitText(ctx, `Z ${acts.z}`, lx, y0 + 18, 13, lineCol(acts.z, held.z), ax - lx - 8);
+  fitText(ctx, `X ${acts.x}`, lx, y0 + 40, 13, lineCol(acts.x, held.x), ax - lx - 8);
   keyCap(ctx, ax + k + g, ay, '↑', !!held.up, colorOf(me));
   keyCap(ctx, ax, ay + k + g, '←', !!held.left, colorOf(me));
   keyCap(ctx, ax + k + g, ay + k + g, '↓', !!held.down, colorOf(me));
   keyCap(ctx, ax + 2 * (k + g), ay + k + g, '→', !!held.right, colorOf(me));
   const rx = ax + 3 * (k + g) + 8;
   [['up', '↑'], ['down', '↓'], ['left', '←'], ['right', '→']].forEach(([key, cap], i) => {
-    text(ctx, `${cap} ${acts[key]}`, rx, y0 + 6 + i * 16, 13, lineCol(acts[key], held[key]));
+    fitText(ctx, `${cap} ${acts[key]}`, rx, y0 + 6 + i * 16, 13, lineCol(acts[key], held[key]), x0 + w - rx - 8);
   });
+  ctx.restore();
+}
+
+/**
+ * The state of the galaxy at the top of the screen: one bar split by who holds the planets — players (most planets
+ * first), contested (striped), neutral (grey) — with a tick where the share win starts.
+ */
+function drawPlanetBar(ctx, vm, x, y, w, h, names = {}) {
+  const total = vm.planets.length || 1;
+  const counts = new Map();
+  let contested = 0, neutral = 0;
+  for (const p of vm.planets) {
+    if (p.team > 0) counts.set(p.team, (counts.get(p.team) || 0) + 1);
+    else if (p.team === -1) contested++;
+    else neutral++;
+  }
+  const segs = vm.pilots.map((p) => ({ team: p.team, n: counts.get(p.team) || 0 })).filter((s) => s.n > 0).sort((a, b) => b.n - a.n);
+  segs.push({ team: -1, n: contested }, { team: 0, n: neutral });
+  panel(ctx, x - 6, y - 5, w + 12, h + 10, 0.75);
+  let cx = x;
+  ctx.save();
+  for (const s of segs) {
+    if (!s.n) continue;
+    const sw = (s.n / total) * w;
+    if (s.team === 0) ctx.fillStyle = '#3b3f52';
+    else if (s.team === -1) ctx.fillStyle = '#8a8aa0';
+    else ctx.fillStyle = colorOf(s.team);
+    ctx.fillRect(cx, y, sw, h);
+    if (s.team === -1) { // stripes for contested
+      ctx.save(); ctx.beginPath(); ctx.rect(cx, y, sw, h); ctx.clip();
+      ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 3;
+      for (let k = -h; k < sw; k += 10) { ctx.beginPath(); ctx.moveTo(cx + k, y + h); ctx.lineTo(cx + k + h, y); ctx.stroke(); }
+      ctx.restore();
+    }
+    if (sw > 30) text(ctx, String(s.n), cx + sw / 2, y + h / 2 - 1, Math.min(18, h - 6), s.team !== 0 ? '#000' : '#fff', 'center', 'middle');
+    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    ctx.fillRect(cx + sw - 1, y, 2, h);
+    cx += sw;
+  }
+  // share-win tick (the leader is the first segment)
+  if (shareWins(vm) && vm.winNumber < total) {
+    const tx = x + (vm.winNumber / total) * w;
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(tx - 1.5, y - 6, 3, h + 13);
+    ctx.fillStyle = 'rgba(6,4,26,0.85)';
+    ctx.fillRect(tx - 34, y + h + 7, 68, 18);
+    text(ctx, `win ${vm.winNumber}`, tx, y + h + 9, 13, '#fff', 'center', 'top');
+  }
+  ctx.restore();
 }
 
 /**
@@ -709,6 +783,7 @@ export function renderOnline(ctx, vm, me, extra = {}) {
   if (!mine) return;
   drawView(ctx, vm, mine, { x: 0, y: 0, w: W, h: H, anchorY: 470, me });
   drawScoreboard(ctx, vm, me, extra);
+  drawPlanetBar(ctx, vm, 560, 16, 800, 30);
 
   // ---- right side, bottom-aligned: energy panel at the bottom, build menu above it, bars to its right
   const energyH = 150, energyY = H - 16 - energyH;
@@ -855,12 +930,13 @@ export function renderSpectator(ctx, vm, cam, me, extra = {}) {
   ctx.clearRect(0, 0, W, H);
   drawView(ctx, vm, cam, { x: 0, y: 0, w: W, h: H, anchorY: H / 2, zoom: cam.zoom, me });
   drawScoreboard(ctx, vm, me, extra);
+  drawPlanetBar(ctx, vm, 560, 16, 800, 30);
   const mm = spectatorMinimapRect(vm);
   panel(ctx, mm.x - 6, mm.y - 6, mm.w + 12, mm.h + 12);
   drawMinimap(ctx, vm, mm, me, { x: cam.x, y: cam.y, hw: W / 2 / cam.zoom, hh: H / 2 / cam.zoom });
-  panel(ctx, 660, 16, 600, 58);
-  text(ctx, 'SPECTATOR', 960, 24, 22, '#ffd21e', 'center');
-  text(ctx, 'drag to move · wheel to zoom · click the minimap · Tab to go back', 960, 52, 14, '#bbb', 'center');
-  text(ctx, `zoom ${Math.round(cam.zoom * 100)} %`, 1240, 26, 13, '#888', 'right');
+  panel(ctx, 660, 70, 600, 58);
+  text(ctx, 'SPECTATOR', 960, 78, 22, '#ffd21e', 'center');
+  text(ctx, 'drag to move · wheel to zoom · click the minimap · Tab to go back', 960, 106, 14, '#bbb', 'center');
+  text(ctx, `zoom ${Math.round(cam.zoom * 100)} %`, 1240, 80, 13, '#888', 'right');
   if (vm.countdown) text(ctx, String(vm.countdown.count), 960, 330, 160, colorOf(vm.countdown.team), 'center', 'middle');
 }

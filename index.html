@@ -96,11 +96,15 @@
       <h2>WIN CONDITIONS</h2>
       <label class="chk"><input type="checkbox" id="win-share"> Hold a share of the planets</label>
       <div class="winrow" id="win-share-row">hold <input type="number" id="win-pct" min="1" max="100" step="1"> % of all planets
-        for <input type="number" id="win-cd" min="1" step="1"> seconds</div>
+        with 2 players, <input type="number" id="win-pp" min="0" max="50" step="1"> % less for each extra player,
+        for <input type="number" id="win-cd" min="1" step="1"> seconds <span id="win-share-ex" style="color:#89a"></span></div>
+      <label class="chk"><input type="checkbox" id="win-dom"> Dominance</label>
+      <div class="winrow" id="win-dom-row">hold more than <input type="number" id="win-ratio" min="1" step="0.5"> × the planets of all
+        other players together (for the same countdown)</div>
       <label class="chk"><input type="checkbox" id="win-time"> Time limit</label>
       <div class="winrow" id="win-time-row">after <input type="number" id="win-min" min="0.5" step="0.5"> minutes the player
         with the most planets wins</div>
-      <div class="hint">With both on, whichever happens first ends the match. At least one stays on. If the most planets
+      <div class="hint">With several on, whichever happens first ends the match. Share or time always stays on. If the most planets
         are tied when time runs out, the match goes to overtime until someone leads. The classic 2-player map uses its
         own target (<span id="win-classic"></span> planets) instead of the share.</div>
       <div class="row"><button class="primary" id="btn-win-done">Done</button><button id="btn-win-reset">Defaults</button></div>

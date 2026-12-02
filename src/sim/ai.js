@@ -418,6 +418,11 @@ export class AIPlayer {
     const best = foes.reduce((a, b) => (b.planets > a.planets ? b : a));
     // 1. someone is close to winning by planet share: everybody gangs up on them
     if (world.winByShare && best.planets >= world.winNumber * 0.8 && best.planets > me.planets) return ['aggressive', 'stop the leader', best.team];
+    // … or close to winning by dominance (more than winDominanceRatio × everyone else's planets together)
+    if (g.winByDominance && best.planets > me.planets && best.planets >= world.planets.length * g.winDominanceMinShare * 0.8) {
+      const rest = world.pilots.reduce((s, p) => s + (p.team === best.team ? 0 : p.planets), 0);
+      if (best.planets >= 0.8 * g.winDominanceRatio * rest) return ['aggressive', 'stop the leader', best.team];
+    }
     // 2. losing planets, or several of ours under attack: dig in
     const mine = world.planets.filter((p) => p.team === this.team);
     // a planet counts as attacked when 3+ enemy fighters / bombers are close (one passing ship isn't an attack)

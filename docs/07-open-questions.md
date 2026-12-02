@@ -9,7 +9,7 @@
   $7/month Starter if that gets annoying).
 
 ## Still open
-0. Win share on random maps: currently 65 % of all planets (parameter `winShareRandom`) — too hard / too easy?
+0. Win share on random maps: 65 % with 2 players, −5 points per extra player, min 30 % (`winShareRandom`, `winSharePerPlayer`, `winShareMin`), plus the dominance win (2× everyone else) — too hard / too easy?
 0. Jetpack direction: away from the nearest planet (chosen) or straight up on screen? Both are a parameter.
 1. Faithful look (current) or modernise visuals later?
 2. Shorter matches for online (target 10–15 min)?

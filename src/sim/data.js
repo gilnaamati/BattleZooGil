@@ -58,7 +58,9 @@ export const GAME = {
   mapCornerRadius: 700,
   planetsMinSpace: 286, // min gap between planet surfaces when generating
   edgeMinSpace: 250, // min gap between a planet and the map edge when generating
-  winShareRandom: 0.65, // share of all planets to hold for the win countdown (random maps)
+  winShareRandom: 0.65, // share of all planets to hold for the win countdown with 2 players (round / rectangle maps) …
+  winSharePerPlayer: -0.05, // … plus this for every player beyond 2 (6 players: 65 % − 4 × 5 % = 45 %) …
+  winShareMin: 0.3, // … but never less than this
   allowJoinMidGame: true,
   // ---- planets
   buildingCirc: 80, // surface length per building spot (planet size = spots * this / PI)
@@ -102,6 +104,9 @@ export const GAME = {
   winCountdownSeconds: 10,
   winByShare: true, // win by holding winShareRandom of the planets (classic map: winNumber) for winCountdownSeconds
   winByTime: true, // when the time limit runs out, whoever holds the most planets wins (a tie plays on until it breaks)
+  winByDominance: true, // win by holding more than winDominanceRatio × the planets of all other players together (for the countdown)
+  winDominanceRatio: 2,
+  winDominanceMinShare: 0.2, // … and at least this share of all planets (so an early lead of 1 planet against 0 doesn't count)
   timeLimitMinutes: 10,
   // ---- player aura: own ships near their pilot don't age and fire faster
   auraRadius: 400, // 0 = no aura

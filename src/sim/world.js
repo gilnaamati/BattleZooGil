@@ -52,7 +52,7 @@ export class World {
     this.countdown = null;
     /** @type {number} 0 = still playing */
     this.winner = 0;
-    /** @type {'share'|'time'|''} how the match was won */
+    /** @type {'share'|'time'|'dominance'|''} how the match was won */
     this.winReason = '';
     /**
      * Production clocks: clocks[team][buildingName] = progress 0..1. All buildings of one type owned by a
@@ -170,7 +170,22 @@ export class World {
 
   get W() { return this.map.W; }
   get H() { return this.map.H; }
-  get winNumber() { return this.map.winNumber; }
+  /** share of all planets needed for the share win: depends on the number of players */
+  get winShare() {
+    const g = this.cfg.game;
+    return Math.min(1, Math.max(g.winShareMin, g.winShareRandom + g.winSharePerPlayer * (this.players - 2)));
+  }
+  /** planets needed for the share win (the classic duel map keeps its fixed number) */
+  get winNumber() {
+    return this.map.style === 'classic' ? this.map.winNumber : Math.max(1, Math.ceil(this.planets.length * this.winShare));
+  }
+  /** dominance win: more than winDominanceRatio × the planets of all other players together (and a minimum share) */
+  dominates(p) {
+    const g = this.cfg.game;
+    if (!g.winByDominance) return false;
+    const others = this.pilots.reduce((s, q) => s + (q === p ? 0 : q.planets), 0);
+    return p.planets > g.winDominanceRatio * others && p.planets >= Math.ceil(this.planets.length * g.winDominanceMinShare);
+  }
 
   addPilot(team, sp) {
     this.clocks[team] = {};
@@ -565,7 +580,7 @@ export class World {
   /** time is up and the top planet count is shared: play on until it breaks */
   get overtime() { return this.timeLeft === 0 && !this.winner; }
 
-  /** @param {number} team @param {'share'|'time'} reason */
+  /** @param {number} team @param {'share'|'time'|'dominance'} reason */
   declareWinner(team, reason) {
     this.winner = team;
     this.winReason = reason;
@@ -581,21 +596,21 @@ export class World {
         return;
       }
     }
-    if (!this.winByShare) { this.countdown = null; return; }
-    const win = this.winNumber;
-    const leader = this.pilots.find((p) => p.planets >= win);
+    const win = this.winNumber, share = this.winByShare;
+    // which win (if any) this player is holding right now
+    const holding = (p) => (share && p.planets >= win ? 'share' : this.dominates(p) ? 'dominance' : '');
     if (!this.countdown) {
+      const leader = this.pilots.find((p) => holding(p));
       if (leader) this.countdown = { team: leader.team, count: this.cfg.game.winCountdownSeconds, timer: 60 };
       return;
     }
     const holder = this.pilots.find((p) => p.team === this.countdown?.team);
-    if (!holder || holder.planets < win) { this.countdown = null; return; }
+    const how = holder ? holding(holder) : '';
+    if (!how) { this.countdown = null; return; }
     if (--this.countdown.timer <= 0) {
       this.countdown.timer = 60;
       this.countdown.count--;
-      if (this.countdown.count <= 0) {
-        this.declareWinner(holder.team, 'share');
-      }
+      if (this.countdown.count <= 0) this.declareWinner(holder.team, /** @type {any} */ (how));
     }
   }
 }

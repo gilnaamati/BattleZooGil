@@ -56,6 +56,11 @@ What was ported faithfully, and where the web version deliberately differs.
 |---|---|
 | 3–8 player map | rotational symmetry, 6 planets per player, arena grows with player count |
 | Win condition 3–8 players | hold 50 % of all planets for 10 s (`GAME.winShareRadial`) |
+| Win share by player count (2 Dec 2026, Gil) | random/circular maps: hold `winShareRandom` (65 %) with 2 players, `winSharePerPlayer` (−5 points) for each extra player, never below `winShareMin` (30 %) → 4 players 55 %, 6 players 45 %, 8 players 35 %; classic duel map keeps 11 of 16 |
+| Dominance win (2 Dec 2026, Gil) | new: hold more than `winDominanceRatio` (2) × the planets of all other players together, and at least `winDominanceMinShare` (20 %) of all planets, for the same 10 s countdown (`winByDominance`, on by default). AIs gang up on a player close to either win |
+| Galaxy bar (2 Dec 2026, Gil) | a bar across the top of the screen (online, spectator and couch) split into each player's planets (most first), contested (striped) and neutral (grey), with a tick and "win N" where the share win starts |
+| Key guide 1.5× (2 Dec 2026, Gil) | the online key guide is drawn 1.5× bigger, centred between the minimap and the build menu; long labels shrink to fit |
+| Reserves on the build wheel (2 Dec 2026, Gil) | while the build wheel is showing, your energy reserves (⚡ now / max) appear under it |
 | Planet owner values | 0 neutral, 1..8 player, -1 contested (legacy used 3 = contested) |
 | Colours 3–8 | yellow, green, orange, purple, pink, white — blue art recoloured at load time |
 | Online view | single full-screen camera + new compact HUD (the original dashboard art is 2-player only) |

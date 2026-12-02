@@ -136,19 +136,22 @@ $('btn-copy').onclick = async () => {
 };
 
 // ---------------- win conditions card (title screen and lobby) ----------------
-const WIN_KEYS = ['winByShare', 'winShareRandom', 'winCountdownSeconds', 'winByTime', 'timeLimitMinutes'];
+const WIN_KEYS = ['winByShare', 'winShareRandom', 'winSharePerPlayer', 'winCountdownSeconds', 'winByTime', 'timeLimitMinutes', 'winByDominance', 'winDominanceRatio'];
 let winFrom = ''; // '' = closed, 'title' | 'online' = where Done goes back to
 
 /** the win settings in effect (defaults + this browser's parameter overrides) */
 function winSettings() {
   const g = currentConfig().game;
-  return { share: g.winByShare || !g.winByTime, pct: g.winShareRandom, cd: g.winCountdownSeconds, time: g.winByTime, min: g.timeLimitMinutes, classic: g.winNumber };
+  return { share: g.winByShare || !g.winByTime, pct: g.winShareRandom, pp: -g.winSharePerPlayer, minShare: g.winShareMin, cd: g.winCountdownSeconds, time: g.winByTime, min: g.timeLimitMinutes, classic: g.winNumber,
+    dom: g.winByDominance, ratio: g.winDominanceRatio };
 }
 function winSummary() {
   const w = winSettings();
-  const a = w.share ? `hold ${Math.round(w.pct * 100)} % for ${w.cd} s` : '';
-  const b = w.time ? `most planets after ${w.min} min` : '';
-  return a && b ? `${a} or ${b}` : a || b;
+  const parts = [];
+  if (w.share) parts.push(`hold ${Math.round(w.pct * 100)} %${w.pp ? ` (−${Math.round(w.pp * 100)} %/extra player)` : ''} for ${w.cd} s`);
+  if (w.dom) parts.push(`${w.ratio}× everyone else`);
+  if (w.time) parts.push(`most planets after ${w.min} min`);
+  return parts.join(' or ');
 }
 function openWin(from) {
   winFrom = from;
@@ -159,6 +162,9 @@ function openWin(from) {
   /** @type {any} */ ($('win-time')).checked = w.time;
   /** @type {any} */ ($('win-pct')).value = String(Math.round(w.pct * 1000) / 10);
   /** @type {any} */ ($('win-cd')).value = String(w.cd);
+  /** @type {any} */ ($('win-pp')).value = String(Math.round(w.pp * 1000) / 10);
+  /** @type {any} */ ($('win-dom')).checked = w.dom;
+  /** @type {any} */ ($('win-ratio')).value = String(w.ratio);
   /** @type {any} */ ($('win-min')).value = String(w.min);
   $('win-classic').textContent = String(w.classic);
   refreshWinRows();
@@ -168,6 +174,11 @@ function refreshWinRows() {
   const share = /** @type {any} */ ($('win-share')).checked, time = /** @type {any} */ ($('win-time')).checked;
   $('win-share-row').classList.toggle('off', !share);
   $('win-time-row').classList.toggle('off', !time);
+  $('win-dom-row').classList.toggle('off', !/** @type {any} */ ($('win-dom')).checked);
+  // example: what the share is with 4 and 6 players
+  const pct = Number(/** @type {any} */ ($('win-pct')).value) / 100, pp = Number(/** @type {any} */ ($('win-pp')).value) / 100;
+  const at = (n) => Math.round(100 * Math.min(1, Math.max(GAME.winShareMin, pct - pp * (n - 2))));
+  $('win-share-ex').textContent = Number.isFinite(pct) && Number.isFinite(pp) ? `(4 players: ${at(4)} %, 6 players: ${at(6)} %)` : '';
 }
 /** write the card's values into the parameter overrides (values equal to the defaults are dropped) */
 function saveWin() {
@@ -177,6 +188,9 @@ function saveWin() {
     winByTime: /** @type {any} */ ($('win-time')).checked,
     winShareRandom: Math.min(1, num('win-pct', GAME.winShareRandom * 100, 1) / 100),
     winCountdownSeconds: Math.round(num('win-cd', GAME.winCountdownSeconds, 1)),
+    winSharePerPlayer: -num('win-pp', -GAME.winSharePerPlayer * 100, 0) / 100,
+    winByDominance: /** @type {any} */ ($('win-dom')).checked,
+    winDominanceRatio: num('win-ratio', GAME.winDominanceRatio, 1),
     timeLimitMinutes: num('win-min', GAME.timeLimitMinutes, 0.5),
   };
   const ov = loadOverrides();
@@ -187,6 +201,7 @@ function saveWin() {
 // at least one condition stays on: unticking the last one ticks the other
 $('win-share').addEventListener('change', () => { if (!/** @type {any} */ ($('win-share')).checked) /** @type {any} */ ($('win-time')).checked = true; refreshWinRows(); });
 $('win-time').addEventListener('change', () => { if (!/** @type {any} */ ($('win-time')).checked) /** @type {any} */ ($('win-share')).checked = true; refreshWinRows(); });
+for (const id of ['win-dom', 'win-pct', 'win-pp']) $(id).addEventListener('input', refreshWinRows);
 $('btn-win-done').onclick = () => {
   saveWin();
   const from = winFrom;
@@ -397,7 +412,8 @@ function drawResults(winner, stats, frame, names = {}, reason = '') {
   ctx.fillRect(0, 0, W, H);
   const wn = names[winner] ? `${names[winner].toUpperCase()} WINS!` : `${TEAM_NAMES[winner].toUpperCase()} WINS!`;
   drawText(ctx, wn, 960, 260, 110, COLORS[winner], 'center', 'middle');
-  if (reason) drawText(ctx, reason === 'time' ? 'most planets when time ran out' : 'held the planets until the countdown ran out', 960, 340, 26, '#ccc', 'center', 'middle');
+  const why = { time: 'most planets when time ran out', share: 'held enough planets until the countdown ran out', dominance: 'held more than twice the planets of everyone else together' };
+  if (reason) drawText(ctx, why[reason] || '', 960, 340, 26, '#ccc', 'center', 'middle');
   const teams = Object.keys(stats).map(Number);
   const colW = Math.min(420, 1700 / teams.length);
   teams.forEach((team, i) => {
