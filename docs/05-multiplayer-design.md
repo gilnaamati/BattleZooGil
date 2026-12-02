@@ -81,6 +81,9 @@ Region: one EU server is fine to start.
   `{t:'view', v:[x, y, halfW, halfH]}` (throttled, `null` = follow my pilot) and the server culls that player's snapshots
   to the camera instead of the pilot.
 
+- **AI styles and player aura** (2 Dec): room info carries each AI's style label (`st`), drawn only in spectator
+  view; ship snapshots carry an aura flag (index 9). See 09-ai-styles.md.
+
 ## Not yet (next steps)
 - **Client-side prediction** for your own pilot/ship (currently input → screen ≈ RTT + 117 ms). Biggest
   feel improvement for players far from the server.

@@ -14,6 +14,7 @@ Play: https://gilnaamati.github.io/BattleZooGil/ · Code: https://github.com/gil
 | 06-rebuild-plan.md | Phases, ballpark effort, costs, tools |
 | 07-open-questions.md | Decisions (answered + still open) |
 | 08-port-notes.md | What the web port changed vs. the original |
+| 09-ai-styles.md | AI play styles, player aura, balancing results |
 
 ## Working across PC / Mac / iPad
 - These docs live in the **claude.ai "Battlezoo" project** — open the project on any device.

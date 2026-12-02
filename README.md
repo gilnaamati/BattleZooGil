@@ -7,7 +7,7 @@ animal-ship factories and fight for control of the map. Hold the majority of the
 **Play:** https://gilnaamati.github.io/BattleZooGil/
 
 - **Couch** — 2 players on one screen (split screen), keyboard and/or gamepads. Works offline.
-- **Online** — 2–8 players, free-for-all, each on their own device, plus AI players (easy / medium / hard). The map
+- **Online** — 2–8 players, free-for-all, each on their own device, plus AI players (easy / medium / hard, each with a random play style — see it in spectator view). The map
   is generated from one random area per player (circular layout by default, rectangular as an option), and players or AIs can join a running match (the map grows). Uses the public server
   **https://battlezoo.onrender.com** (Render free plan, Frankfurt): if nobody played for 15 min it needs ~1 min to wake up.
 

@@ -67,6 +67,11 @@ export const GAME = {
   winByShare: true, // win by holding winShareRandom of the planets (classic map: winNumber) for winCountdownSeconds
   winByTime: true, // when the time limit runs out, whoever holds the most planets wins (a tie plays on until it breaks)
   timeLimitMinutes: 10,
+  // ---- player aura: own ships near their pilot don't age and fire faster
+  auraRadius: 400, // 0 = no aura
+  auraFireRateBonus: 0.1, // +10 % fire rate inside the aura
+  auraStopsAgeing: true, // ships inside the aura don't age
+  auraResetLifeOnExit: true, // true: a ship leaving the aura gets its full lifespan back; false: it ages on from where it was
   // ---- HUD
   energyBarTop: 200, // online HUD: energy at the top of the building menu (one scale for all energy bars)
   // ---- economy
@@ -98,7 +103,14 @@ export const GAME = {
   structureRadius: 40, // min distance between buildings
   pickupOrderRange: 500,
   followOrderRange: 500,
-  // ---- AI players (frames between decisions; lower = faster)
+  // ---- AI players
+  aiPureStyleChance: 0.4, // chance an AI plays one style only; otherwise it blends two (20–80 % … 80–20 %)
+  aiBlendMin: 0.2, // smallest share of the second style in a blend
+  aiIdleRunMin: 120, // an AI with nothing to do runs back and forth on its planet: shortest run (px)
+  aiIdleRunMax: 420, // longest run (px)
+  aiWaitJumpSeconds: 7, // waiting longer than this for energy: go to another planet meanwhile
+  aiThreatRange: 1500, // enemy ships this close to a planet count as an attack on it
+  // frames between decisions (lower = faster)
   aiEasyReaction: 50,
   aiMediumReaction: 22,
   aiHardReaction: 8,
@@ -162,8 +174,61 @@ export const menuOrderFor = (buildings) => [...buildings]
 export const ONLINE_MENU_ORDER = menuOrderFor(BUILDINGS);
 
 /**
+ * AI play styles. Every AI plays one style or blends two: all numbers below are averaged by the blend weights.
+ *   ecoSpare      energy/s surplus wanted before army buildings (a generator gives +3/s)
+ *   genAbove      chance to still build a generator once the surplus is reached
+ *   fill          share of a planet's spots to fill before moving on
+ *   expand        chance per decision to move on once the planet is filled that far
+ *   maxPlanets    stop expanding (except to the frontier) at this many planets
+ *   frontier      0 = expand close to home, 1 = towards the target enemy
+ *   neutral       preference for empty planets over enemy ones (1 = none)
+ *   armyPlanets   planets held before any army building
+ *   eye … octo    army mix weights
+ *   birdSpare/birdDogs   bird factories need this surplus and this many dog factories
+ *   octoSpare/octoPlanets  abomination factories need this surplus and planets
+ *   defMin        guns + eye factories wanted on a planet that is under attack
+ *   defEye/defTurret  defence mix
+ *   hold          chance to defend an attacked planet (otherwise leave and build elsewhere)
+ *   firstDog      1 = get a dog factory up as soon as the surplus allows
+ *   gensPerPlanet build this many generators on each new planet before anything else
+ *   jetReserve    energy kept back when using the jetpack
+ *   raid          chance to lead the army in a ship once raidSize dogs/birds are around (Leader)
+ *   saveOcto      chance to save up for abominations instead of spending on smaller things (Technology)
+ *   steal         late in the match, go for weakly held enemy planets (Land-grabber)
+ *   frontierEyes  eye factories wanted on a frontier planet before other buildings there
+ *   spread        chance to move on even while the economy is below target (Land-grabber)
+ */
+export const AI_STYLES = {
+  economy: { ecoSpare: 40, genAbove: 0.4, fill: 1, expand: 0.15, maxPlanets: 99, frontier: 0, neutral: 1.6, armyPlanets: 5,
+    eye: 1, dog: 3, turret: 0.6, bird: 2, octo: 1, birdSpare: 18, birdDogs: 2, octoSpare: 60, octoPlanets: 6,
+    defMin: 2, defEye: 2, defTurret: 1, hold: 1, firstDog: 0, gensPerPlanet: 0, jetReserve: 70, raid: 0, raidSize: 6,
+    saveOcto: 0, steal: 0, frontierEyes: 0, spread: 0 },
+  aggressive: { ecoSpare: 30, genAbove: 0.4, fill: 0.8, expand: 0.7, maxPlanets: 99, frontier: 0.9, neutral: 1, armyPlanets: 1,
+    eye: 0, dog: 6, turret: 0.3, bird: 2, octo: 0, birdSpare: 16, birdDogs: 3, octoSpare: 999, octoPlanets: 99,
+    defMin: 2, defEye: 2, defTurret: 1, hold: 0.5, firstDog: 1, gensPerPlanet: 2, jetReserve: 20, raid: 0, raidSize: 6,
+    saveOcto: 0, steal: 0, frontierEyes: 0, spread: 0 },
+  technology: { ecoSpare: 30, genAbove: 0.35, fill: 1, expand: 0.2, maxPlanets: 4, frontier: 0.4, neutral: 1.3, armyPlanets: 2,
+    eye: 3, dog: 0, turret: 2, bird: 1, octo: 3, birdSpare: 14, birdDogs: 0, octoSpare: 42, octoPlanets: 3,
+    defMin: 4, defEye: 3, defTurret: 2, hold: 1, firstDog: 0, gensPerPlanet: 0, jetReserve: 50, raid: 0, raidSize: 6,
+    saveOcto: 1, steal: 0, frontierEyes: 3, spread: 0 },
+  leader: { ecoSpare: 30, genAbove: 0.35, fill: 0.8, expand: 0.2, maxPlanets: 4, frontier: 0.2, neutral: 1.3, armyPlanets: 1,
+    eye: 1, dog: 3, turret: 1, bird: 2, octo: 0, birdSpare: 12, birdDogs: 1, octoSpare: 999, octoPlanets: 99,
+    defMin: 2, defEye: 1, defTurret: 1, hold: 1, firstDog: 0.5, gensPerPlanet: 0, jetReserve: 30, raid: 1, raidSize: 8,
+    saveOcto: 0, steal: 0, frontierEyes: 4, spread: 0 },
+  landgrab: { ecoSpare: 30, genAbove: 0.5, fill: 0.15, expand: 0.9, maxPlanets: 99, frontier: 0, neutral: 3, armyPlanets: 3,
+    eye: 3, dog: 1.5, turret: 2, bird: 0.5, octo: 0, birdSpare: 16, birdDogs: 2, octoSpare: 999, octoPlanets: 99,
+    defMin: 3, defEye: 1, defTurret: 1, hold: 1, firstDog: 0, gensPerPlanet: 2, jetReserve: 15, raid: 0, raidSize: 6,
+    saveOcto: 0, steal: 1, frontierEyes: 0, spread: 0.3 },
+  saboteur: { ecoSpare: 30, genAbove: 0.3, fill: 0.6, expand: 0.3, maxPlanets: 99, frontier: 0.5, neutral: 1.2, armyPlanets: 1,
+    eye: 1.5, dog: 0.5, turret: 1, bird: 3, octo: 0, birdSpare: 14, birdDogs: 0, octoSpare: 999, octoPlanets: 99,
+    defMin: 2, defEye: 1, defTurret: 1, hold: 0.8, firstDog: 0, gensPerPlanet: 0, jetReserve: 30, raid: 0, raidSize: 6,
+    saveOcto: 0, steal: 0, frontierEyes: 0, spread: 0 },
+};
+export const AI_STYLE_LABELS = { economy: 'Economy', aggressive: 'Aggressive', technology: 'Technology', leader: 'Leader', landgrab: 'Land-grabber', saboteur: 'Saboteur' };
+
+/**
  * @typedef {{game: typeof GAME, buildings: BuildingDef[], ships: Record<string, ShipDef>,
- *   bullets: Record<string, BulletDef>}} Config
+ *   bullets: Record<string, BulletDef>, aiStyles: typeof AI_STYLES}} Config
  */
 
 /**
@@ -173,7 +238,7 @@ export const ONLINE_MENU_ORDER = menuOrderFor(BUILDINGS);
  * @returns {Config}
  */
 export function makeConfig(overrides = {}) {
-  const cfg = JSON.parse(JSON.stringify({ game: GAME, buildings: BUILDINGS, ships: SHIPS, bullets: BULLETS }));
+  const cfg = JSON.parse(JSON.stringify({ game: GAME, buildings: BUILDINGS, ships: SHIPS, bullets: BULLETS, aiStyles: AI_STYLES }));
   const apply = (target, src) => {
     if (!src || typeof src !== 'object') return;
     for (const [k, v] of Object.entries(src)) {
@@ -188,6 +253,7 @@ export function makeConfig(overrides = {}) {
   for (const b of cfg.buildings) apply(b, overrides.buildings?.[b.name]);
   for (const [n, d] of Object.entries(cfg.ships)) apply(d, overrides.ships?.[n]);
   for (const [n, d] of Object.entries(cfg.bullets)) apply(d, overrides.bullets?.[n]);
+  for (const [n, d] of Object.entries(cfg.aiStyles)) apply(d, overrides.aiStyles?.[n]);
   return cfg;
 }
 

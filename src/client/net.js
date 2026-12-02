@@ -220,7 +220,7 @@ export class NetClient {
     for (const q of b.sh.values()) {
       const p = a.sh.get(q[0]) || q;
       ships.push({ id: q[0], def: cfg.ships[SHIP_TYPES[q[1]]], team: q[2], x: lerp(p[3], q[3], t), y: lerp(p[4], q[4], t),
-        angle: lerpAngle(p[5], q[5], t), hp: q[6], pilotTeam: q[7], loaded: q[8] });
+        angle: lerpAngle(p[5], q[5], t), hp: q[6], pilotTeam: q[7], loaded: q[8], aura: !!q[9] });
     }
     const projectiles = [];
     for (const q of b.pr.values()) {

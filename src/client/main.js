@@ -429,8 +429,10 @@ function draw() {
       const names = {}, connected = {};
       for (const p of net.room?.players || []) if (p.team) { names[p.team] = p.name; connected[p.team] = p.on; }
       if (spec.on) {
+        const styles = {}; // AI play styles: shown in spectator view only
+        for (const p of net.room?.players || []) if (p.team && p.st) styles[p.team] = p.st;
         setSpectatorMap(vm.W, vm.H, spectatorMinimapRect(vm));
-        renderSpectator(ctx, vm, spec, net.team, { ping: net.ping, names, connected });
+        renderSpectator(ctx, vm, spec, net.team, { ping: net.ping, names, connected, styles });
       } else renderOnline(ctx, vm, net.team, { ping: net.ping, names, connected, held: heldKeys() });
     } else {
       drawBackdrop();

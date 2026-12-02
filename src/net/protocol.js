@@ -80,7 +80,7 @@ export function encodeSnapshot(w, team, events, view = null) {
         p.jetpack ? r0(p.jetpackDir) : -1];
     }),
     sh: w.ships.filter((s) => near(s.x, s.y)).map((s) => [s.id, SHIP_TYPES.indexOf(s.def.name), s.team, r1(s.x), r1(s.y),
-      r0(s.angle), r0(s.hp), s.pilotRef ? s.pilotRef.team : 0, s.loaded]),
+      r0(s.angle), r0(s.hp), s.pilotRef ? s.pilotRef.team : 0, s.loaded, s.inAura ? 1 : 0]),
     st: w.structures.filter((s) => near(s.x, s.y)).map((s) => [s.id, s.def.menu - 1, s.team, r0(s.x), r0(s.y), r0(s.angle),
       r0(s.hp), s.active ? 1 : 0, r0(s.gunDir)]),
     pr: w.projectiles.filter((b) => near(b.x, b.y)).map((b) => [b.id, BULLET_TYPES.indexOf(b.def.name), b.team, r1(b.x), r1(b.y),

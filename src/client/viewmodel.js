@@ -10,7 +10,7 @@ import { COUCH_MENU_ORDER } from '../sim/data.js';
  *   state:string,onShip:boolean,res:number,resMax:number,resRate:number,resSupply:number,resUsage:number,
  *   prodState:number,planets:number,selected:number,ghost:{x:number,y:number,angle:number}|null,
  *   ship?:{name:string,hp:number}|null, clocks?:{p:number,n:number}[], jetpack?:number}} VPilot
- * @typedef {{id:number,def:any,team:number,x:number,y:number,angle:number,hp:number,pilotTeam:number,loaded:number}} VShip
+ * @typedef {{id:number,def:any,team:number,x:number,y:number,angle:number,hp:number,pilotTeam:number,loaded:number,aura?:boolean}} VShip
  * @typedef {{def:any,team:number,x:number,y:number,angle:number,hp:number,active:boolean,gunDir:number}} VStructure
  * @typedef {{def:any,team:number,x:number,y:number,direction:number,wiggle:number}} VProjectile
  * @typedef {{W:number,H:number,players:number,winNumber:number,planets:VPlanet[],pilots:VPilot[],ships:VShip[],
@@ -34,7 +34,7 @@ export function fromWorld(w) {
       jetpack: p.jetpack ? p.jetpackDir : -1,
     })),
     ships: w.ships.map((s) => ({ id: s.id, def: s.def, team: s.team, x: s.x, y: s.y, angle: s.angle, hp: s.hp,
-      pilotTeam: s.pilotRef ? s.pilotRef.team : 0, loaded: s.loaded })),
+      pilotTeam: s.pilotRef ? s.pilotRef.team : 0, loaded: s.loaded, aura: !!s.inAura })),
     structures: w.structures,
     projectiles: w.projectiles,
     minimap: w.ships,

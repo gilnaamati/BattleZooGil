@@ -126,6 +126,32 @@ for (let i = 0; i < 300; i++) w.step([mk(), mk()]);
   ok(kept === d0 && Math.abs(pp.jetpackDir - 90) < 20, `direction stays ${Math.round(kept)}° while held, a fresh press pushes against the new feet (${Math.round(pp.jetpackDir)}°)`);
 }
 
+// 9d. player aura: own ships near their pilot don't age and fire faster; leaving resets their life (or not)
+for (const reset of [true, false]) {
+  const cfg = makeConfig({ game: { auraResetLifeOnExit: reset } });
+  const ww = new World({ seed: 36, cfg });
+  const pp = ww.pilots[0];
+  const near = ww.spawnShip('eye_ship', 1, pp.x + 100, pp.y, null);
+  const far = ww.spawnShip('eye_ship', 1, pp.x + 3000, pp.y, null);
+  const enemy = ww.spawnShip('eye_ship', 2, pp.x + 120, pp.y, null);
+  near.lifeTimer -= 50; // it has aged a bit before it comes into the aura
+  const l0 = near.lifeTimer;
+  for (let f = 0; f < 100; f++) { near.x = pp.x + 100; near.y = pp.y; near.speed = 0; enemy.x = pp.x + 120; enemy.y = pp.y; ww.step([mk(), mk()]); }
+  const kept = near.lifeTimer === l0 && near.inAura && !far.inAura && far.lifeTimer < l0 && !enemy.inAura;
+  near.x = pp.x + 3000; near.y = pp.y + 400; // leave the aura
+  for (let f = 0; f < 3; f++) { ww.step([mk(), mk()]); near.x = pp.x + 3000; near.y = pp.y + 400; }
+  const after = near.lifeTimer;
+  ok(kept && (reset ? after === near.def.lifespan - 3 : after === l0 - 3), `aura: no ageing inside, ${reset ? 'full life again' : 'ages on from where it was'} after leaving (life ${l0} → ${after})`);
+}
+{
+  const ww = new World({ seed: 37 });
+  const pp = ww.pilots[0];
+  const s = ww.spawnShip('dog_ship', 1, pp.x + 100, pp.y, null);
+  let shots = 0;
+  for (let f = 0; f < 35 * 20; f++) { s.x = pp.x + 100; s.y = pp.y; s.speed = 0; const before = s.fireTimer; ww.step([mk(), mk()]); if (s.fireTimer > before) shots++; }
+  ok(shots === 22, `aura: +10 % fire rate (${shots} reloads in the time of 20)`);
+}
+
 // 9c. time limit: most planets wins when time runs out; a tie plays on (overtime)
 {
   const cfg = makeConfig({ game: { winByShare: false, winByTime: true, timeLimitMinutes: 0.05 } }); // 3 s

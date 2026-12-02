@@ -5,7 +5,7 @@ import { makeConfig } from '../sim/data.js';
 
 const KEY = 'bz.params';
 
-/** @returns {{game?:Record<string,any>, buildings?:Record<string,any>, ships?:Record<string,any>, bullets?:Record<string,any>}} */
+/** @returns {{game?:Record<string,any>, buildings?:Record<string,any>, ships?:Record<string,any>, bullets?:Record<string,any>, aiStyles?:Record<string,any>}} */
 export function loadOverrides() {
   try { return JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch { return {}; }
 }
@@ -22,7 +22,7 @@ export function saveOverrides(o) {
 /** number of individual values that differ from the defaults */
 export function countChanged(o = loadOverrides()) {
   let n = Object.keys(o.game || {}).length;
-  for (const g of ['buildings', 'ships', 'bullets']) for (const v of Object.values(o[g] || {})) n += Object.keys(v || {}).length;
+  for (const g of ['buildings', 'ships', 'bullets', 'aiStyles']) for (const v of Object.values(o[g] || {})) n += Object.keys(v || {}).length;
   return n;
 }
 

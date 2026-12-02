@@ -1,6 +1,6 @@
 // @ts-check
 // The parameters page: every game parameter in foldable sections, saved as overrides in this browser.
-import { GAME, BUILDINGS, SHIPS, BULLETS } from '../sim/data.js';
+import { GAME, BUILDINGS, SHIPS, BULLETS, AI_STYLES, AI_STYLE_LABELS } from '../sim/data.js';
 import { loadOverrides, saveOverrides, countChanged } from './params.js';
 
 /** [title, [key, label, help][]] — sections of the general game parameters
@@ -86,12 +86,24 @@ const SECTIONS = [
     ['hitTestInterval', 'Hit test every (frames)', ''], ['structureRadius', 'Min distance between buildings', ''],
     ['pickupOrderRange', 'Pick-up call range', ''], ['followOrderRange', 'Escort range', ''],
   ]],
+  ['Player aura', [
+    ['auraRadius', 'Aura radius', 'Your own ships within this distance of you are boosted (0 = no aura)'],
+    ['auraFireRateBonus', 'Aura fire-rate bonus', '0.1 = ships inside fire 10 % faster'],
+    ['auraStopsAgeing', 'Ships inside don\'t age', 'Ships normally die of old age after their lifespan'],
+    ['auraResetLifeOnExit', 'Full life again when leaving', 'true: a ship leaving the aura gets its whole lifespan back; false: it ages on from where it was when it entered'],
+  ]],
   ['Online HUD', [
     ['energyBarTop', 'Energy at the top of the building menu', 'Scale of the energy bars on the right: a bar reaching the top of the menu = this much energy'],
   ]],
   ['AI players', [
     ['aiEasyReaction', 'Easy — frames between decisions', ''], ['aiMediumReaction', 'Medium — frames between decisions', ''],
     ['aiHardReaction', 'Hard — frames between decisions', ''],
+    ['aiPureStyleChance', 'Chance of a pure style', 'Each AI plays one style (Economy, Aggressive, Technology, Leader, Land-grabber, Saboteur) or blends two; the style tables are under "AI styles"'],
+    ['aiBlendMin', 'Blend — smallest share', '0.2 = a blend is somewhere between 20/80 and 80/20'],
+    ['aiIdleRunMin', 'Idle run — shortest (px)', 'An AI with nothing to do runs back and forth on its planet'],
+    ['aiIdleRunMax', 'Idle run — longest (px)', ''],
+    ['aiWaitJumpSeconds', 'Wait before moving on (s)', 'Waiting longer than this for energy: go to another planet meanwhile'],
+    ['aiThreatRange', 'Threat distance', 'Enemy ships this close to a planet count as an attack on it'],
   ]],
 ];
 const CHOICES = { onlineMapStyle: ['circular', 'rectangle', 'classic'], couchMapStyle: ['classic', 'circular', 'rectangle'], jetpackDirection: ['feet', 'planet', 'screen'] };
@@ -190,6 +202,7 @@ function build() {
   root.append(table('Buildings', 'buildings', BUILDINGS.map((b) => [b.name, b]), (n, d) => d.label));
   root.append(table('Ships', 'ships', Object.entries(SHIPS), (n) => n.replace('_', ' ')));
   root.append(table('Weapons', 'bullets', Object.entries(BULLETS), (n) => n.replace('_', ' ')));
+  root.append(table('AI styles', 'aiStyles', Object.entries(AI_STYLES), (n) => AI_STYLE_LABELS[n] || n));
   refreshCounts();
 }
 

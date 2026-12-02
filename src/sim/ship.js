@@ -37,6 +37,7 @@ export class Ship {
     this.patrolTimer = d.patrolRate;
     this.buildTimer = d.buildRate > 0 ? d.buildRate : 0;
     this.lifeTimer = d.lifespan;
+    this.inAura = false; // inside its pilot's aura this frame (see World.updateAuras)
     this.dead = false;
     this.explodeOnDeath = true;
     this.radius = d.radius;
@@ -77,8 +78,10 @@ export class Ship {
 
   /** Alarms (fire / patrol / carrier build / lifespan). */
   alarms(/** @type {World} */ world) {
-    if (--this.fireTimer <= 0) {
-      this.fireTimer = this.def.fireRate;
+    // the aura speeds up the fire timer (fractional, so +10 % really is +10 %)
+    this.fireTimer -= this.inAura ? 1 + this.g.auraFireRateBonus : 1;
+    if (this.fireTimer <= 0) {
+      this.fireTimer = Math.max(this.fireTimer + this.def.fireRate, 0.5);
       if (this.loaded < this.def.maxLoaded) this.loaded++;
       if (!this.pilotRef && this.ctl.shoot && this.loaded > 0) { world.shoot(this); this.loaded--; }
     }
@@ -87,7 +90,7 @@ export class Ship {
       this.buildTimer = this.def.buildRate;
       if (this.def.buildUnit) world.spawnShip(this.def.buildUnit, this.team, this.x, this.y, this);
     }
-    if (--this.lifeTimer <= 0) {
+    if (!(this.inAura && this.g.auraStopsAgeing) && --this.lifeTimer <= 0) {
       if (!this.pilotRef && this.hp > 0) { this.explodeOnDeath = false; this.hp = -1000; }
       else this.lifeTimer = Math.floor(this.def.lifespan / 3);
     }

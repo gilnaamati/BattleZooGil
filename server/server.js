@@ -110,7 +110,7 @@ class Room {
     const pilot = w.addPlayer();
     if (!pilot) return 'Room is full (8 players).';
     c.team = pilot.team; c.input = EMPTY_INPUT; c.latch = {}; c.events = []; c.room = this;
-    if (c.bot) c.ai = new AIPlayer(c.team, /** @type {any} */ (c.bot), (Math.random() * 2 ** 31) | 0);
+    if (c.bot) c.ai = new AIPlayer(c.team, /** @type {any} */ (c.bot), (Math.random() * 2 ** 31) | 0, { cfg: w.cfg });
     this.members.push(c);
     const map = encodeMap(w);
     for (const m of this.members) if (m !== c) m.conn?.send(JSON.stringify(map));
@@ -123,7 +123,7 @@ class Room {
   info() {
     return {
       t: 'room', code: this.code, host: this.hostId, state: this.state, max: GAME.maxPlayers,
-      players: this.members.map((m) => ({ id: m.id, name: m.name, team: m.team, on: !!m.conn || !!m.bot, ai: m.bot || undefined })),
+      players: this.members.map((m) => ({ id: m.id, name: m.name, team: m.team, on: !!m.conn || !!m.bot, ai: m.bot || undefined, st: m.ai?.label })),
       custom: Object.keys(this.params || {}).length > 0,
     };
   }
@@ -163,7 +163,7 @@ class Room {
     this.members = seated;
     seated.forEach((m, i) => {
       m.team = i + 1; m.input = EMPTY_INPUT; m.latch = {}; m.events = []; m.view = null;
-      if (m.bot) m.ai = new AIPlayer(m.team, /** @type {any} */ (m.bot), (Math.random() * 2 ** 31) | 0);
+      if (m.bot) m.ai = new AIPlayer(m.team, /** @type {any} */ (m.bot), (Math.random() * 2 ** 31) | 0, { cfg });
     });
     this.world = new World({ players: seated.length, seed: (Math.random() * 2 ** 32) >>> 0, cfg,
       menuOrder: menuOrderFor(cfg.buildings), mapStyle: /** @type {any} */ (cfg.game.onlineMapStyle) });

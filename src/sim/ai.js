@@ -2,33 +2,105 @@
 // Computer players. An AI only produces key presses (the same PlayerInput a human sends), so it plays by
 // exactly the same rules. Runs on the server for online games.
 //
-//   easy   — slow reactions, random building choices, only leaves a planet when it is full
-//   medium — balanced economy, expands once it has a foothold, uses the jetpack to escape a planet
-//   hard   — fast, keeps the economy healthy, expands aggressively, builds bombers/abominations and
-//            defence towers when enemy ships are around
+// Difficulty (easy / medium / hard) is how WELL it plays: reaction time, hesitation, mistakes.
+// Style is WHAT it wants (see AI_STYLES in data.js): Economy, Aggressive, Technology, Leader, Land-grabber,
+// Saboteur. An AI plays one style or blends two; a blend averages the styles' numbers, and the scripted moves
+// (leading a raid, saving for abominations, stealing planets late) happen with the blend's share as chance.
+// It also has a target personality: it picks on the closest enemy, the weakest one, or whoever is winning.
+// It never stands still: with nothing to do it runs back and forth, and a long wait for energy sends it to
+// another planet.
 import { Rng, pdir, pdist, compareAngles, angleDiff } from './gm.js';
+import { GAME, AI_STYLES, AI_STYLE_LABELS } from './data.js';
 
 /** @typedef {import('./world.js').World} World */
 /** @typedef {import('./pilot.js').Pilot} Pilot */
+/** @typedef {import('./planets.js').Planet} Planet */
 /** @typedef {import('./pilot.js').PlayerInput} PlayerInput */
 /** @typedef {'easy'|'medium'|'hard'} Level */
+/** @typedef {'closest'|'weakest'|'leader'} Targeting */
+/** @typedef {typeof AI_STYLES.economy} Dials */
 
 const NONE = () => ({ up: false, down: false, left: false, right: false, jump: false, shoot: false, sx: 0, sy: 0 });
+const STYLE_NAMES = /** @type {(keyof typeof AI_STYLES)[]} */ (Object.keys(AI_STYLES));
+const TARGETINGS = /** @type {Targeting[]} */ (['closest', 'weakest', 'leader']);
+const ARMY = ['eye_factory', 'dog_factory', 'turret', 'bird_factory', 'octo_factory'];
+const WEIGHT_KEY = { eye_factory: 'eye', dog_factory: 'dog', turret: 'turret', bird_factory: 'bird', octo_factory: 'octo' };
+
+/**
+ * Pick a style: one (pure) or a blend of two. `force` = style name or {name: weight}.
+ * @param {Rng} rng @param {any} game @param {any} [force]
+ * @returns {Record<string, number>} weights summing to 1
+ */
+export function pickStyle(rng, game, force) {
+  if (typeof force === 'string') return { [force]: 1 };
+  if (force && typeof force === 'object') return force;
+  const a = STYLE_NAMES[Math.floor(rng.random(STYLE_NAMES.length))];
+  if (rng.random(1) < game.aiPureStyleChance) return { [a]: 1 };
+  let b = a;
+  while (b === a) b = STYLE_NAMES[Math.floor(rng.random(STYLE_NAMES.length))];
+  const lo = Math.min(0.5, game.aiBlendMin);
+  const wa = Math.round((lo + rng.random(1 - 2 * lo)) * 10) / 10;
+  return { [a]: wa, [b]: Math.round((1 - wa) * 10) / 10 };
+}
+
+/** "Aggressive 70 / Leader 30" */
+export function styleLabel(weights) {
+  return Object.entries(weights).sort((x, y) => y[1] - x[1])
+    .map(([n, w]) => (w >= 1 ? AI_STYLE_LABELS[n] : `${AI_STYLE_LABELS[n]} ${Math.round(w * 100)}`)).join(' / ');
+}
+
+/** average the styles' numbers by weight */
+function blendDials(styles, weights) {
+  const out = /** @type {any} */ ({});
+  for (const [name, w] of Object.entries(weights)) {
+    const d = styles[name] || AI_STYLES[name];
+    if (!d) continue;
+    for (const [k, v] of Object.entries(d)) out[k] = (out[k] || 0) + v * w;
+  }
+  return /** @type {Dials} */ (out);
+}
 
 export class AIPlayer {
-  /** @param {number} team @param {Level} level @param {number} seed */
-  constructor(team, level, seed) {
+  /**
+   * @param {number} team @param {Level} level @param {number} seed
+   * @param {{cfg?: import('./data.js').Config, style?: any, targeting?: Targeting}} [opts]
+   */
+  constructor(team, level, seed, opts = {}) {
     this.team = team;
     this.level = level;
     this.rng = new Rng(seed);
+    const game = opts.cfg?.game || GAME;
+    /** @type {Record<string, number>} */
+    this.style = pickStyle(this.rng, game, opts.style);
+    /** @type {Targeting} */
+    this.targeting = opts.targeting || TARGETINGS[Math.floor(this.rng.random(TARGETINGS.length))];
+    this.dials = blendDials(opts.cfg?.aiStyles || AI_STYLES, this.style);
+    this.label = `${styleLabel(this.style)} · picks on the ${this.targeting === 'leader' ? 'leader' : this.targeting}`;
     this.timer = 0;
-    /** @type {{kind:'build', planet:any, slot:number, menu:number} | {kind:'expand', from:any, target:any, launched:boolean} | {kind:'wait'}} */
+    /** @type {any} */
     this.plan = { kind: 'wait' };
+    /** 'normal' | raid steps ('pickup', 'fly') | 'hold' (fortify a conquered planet) | 'return' */
+    this.mode = 'normal';
+    this.modeTimer = 0;
+    /** @type {any} */
+    this.raidTarget = null;
+    this.raidCooldown = 0;
+    this.raidFails = 0;
     this.tap = /** @type {string|null} */ (null); // key to press for exactly one frame
     this.tapCooldown = 0;
-    this.lastPressed = '';
     this.jetHold = false;
     this.buildDelay = 0;
+    this.waitFrames = 0; // how long we have been waiting for energy
+    this.idleDir = this.rng.random(1) < 0.5 ? -1 : 1;
+    this.idleLeft = 0;
+    this.enemy = 0; // target team
+    this.enemyTimer = 0;
+    this.savingOcto = false;
+    this.threatChoice = /** @type {{planet:any, hold:boolean, until:number}|null} */ (null);
+    this.shootCooldown = 0;
+    /** counters for the balancing runs */
+    this.stats = { raids: 0, pickups: 0, ejects: 0, still: 0, frames: 0 };
+    this.onPlanet = false;
   }
 
   reaction(world) {
@@ -36,21 +108,112 @@ export class AIPlayer {
     return this.level === 'easy' ? g.aiEasyReaction : this.level === 'hard' ? g.aiHardReaction : g.aiMediumReaction;
   }
 
+  /** a chance roll scaled by the blend (e.g. raid with 30 % Leader → 30 %) */
+  roll(p) { return this.rng.random(1) < p; }
+
+  // ------------------------------------------------------------------ world reading
+  /** live structure counts per planet and per type for every team, computed once per decision */
+  survey(world) {
+    const perPlanet = new Map(); // planet -> {total, mine, enemy, myGuns, myEyes, enemyGuns, byTeam}
+    const mineByType = {};
+    for (const s of world.structures) {
+      if (s.dead) continue;
+      let e = perPlanet.get(s.planet);
+      if (!e) { e = { total: 0, mine: 0, enemy: 0, myGuns: 0, myEyes: 0, enemyGuns: 0, myGens: 0 }; perPlanet.set(s.planet, e); }
+      e.total++;
+      if (s.team === this.team) {
+        e.mine++;
+        if (s.def.isGun) e.myGuns++;
+        if (s.def.name === 'eye_factory') e.myEyes++;
+        if (s.def.name === 'generator') e.myGens++;
+        mineByType[s.def.name] = (mineByType[s.def.name] || 0) + 1;
+      } else {
+        e.enemy++;
+        if (s.def.isGun) e.enemyGuns++;
+      }
+    }
+    const myShips = {};
+    for (const s of world.ships) if (s.team === this.team) myShips[s.def.name] = (myShips[s.def.name] || 0) + 1;
+    return { perPlanet, mineByType, myShips };
+  }
+
+  info(sv, P) { return sv.perPlanet.get(P) || { total: 0, mine: 0, enemy: 0, myGuns: 0, myEyes: 0, enemyGuns: 0, myGens: 0 }; }
+
+  /** choose the enemy to pick on (re-checked every few seconds) */
+  chooseEnemy(world, me) {
+    if (--this.enemyTimer > 0 && world.pilots.some((p) => p.team === this.enemy)) return;
+    this.enemyTimer = 300 / Math.max(1, this.reaction(world));
+    const foes = world.pilots.filter((p) => p.team !== this.team);
+    if (!foes.length) { this.enemy = 0; return; }
+    const distTo = (team) => {
+      let d = Infinity;
+      for (const pl of world.planets) if (pl.team === team) d = Math.min(d, pdist(pl.x, pl.y, me.x, me.y));
+      const p = world.pilots.find((q) => q.team === team);
+      return Math.min(d, p ? pdist(p.x, p.y, me.x, me.y) : Infinity);
+    };
+    let best = foes[0], bs = Infinity;
+    for (const f of foes) {
+      const d = distTo(f.team);
+      const s = this.targeting === 'closest' ? d : this.targeting === 'weakest' ? f.planets * 4000 + d : -f.planets * 4000 + d;
+      if (s < bs) { bs = s; best = f; }
+    }
+    this.enemy = best.team;
+  }
+
+  /** distance from a point to the target enemy's nearest planet (or its pilot) */
+  enemyDist(world, x, y) {
+    let d = Infinity;
+    for (const pl of world.planets) if (pl.team === this.enemy) d = Math.min(d, pdist(pl.x, pl.y, x, y));
+    if (d === Infinity) { const p = world.pilots.find((q) => q.team === this.enemy); if (p) d = pdist(p.x, p.y, x, y); }
+    return d === Infinity ? 0 : d;
+  }
+
+  threatened(world, P) {
+    const r = world.cfg.game.aiThreatRange + P.size / 2;
+    for (const s of world.ships) if (s.team !== this.team && Math.abs(s.x - P.x) < r && Math.abs(s.y - P.y) < r && pdist(s.x, s.y, P.x, P.y) < r) return true;
+    return false;
+  }
+
+  /** free building slot indices on a planet (exact) */
+  freeSlots(world, P) {
+    const g = world.cfg.game;
+    const free = [];
+    const near = world.structures.filter((s) => !s.dead && s.planet === P);
+    for (let k = 0; k < P.maxBuilding; k++) {
+      const a = P.angle + k * P.buildingArc;
+      const x = P.x + Math.cos(a * Math.PI / 180) * P.size / 2, y = P.y - Math.sin(a * Math.PI / 180) * P.size / 2;
+      if (!near.some((s) => pdist(x, y, s.x, s.y) <= g.structureRadius + 2)) free.push(k);
+    }
+    return free;
+  }
+
+  // ------------------------------------------------------------------ per-frame control
   /** @param {World} world @returns {PlayerInput} */
   think(world) {
     const me = world.pilots.find((p) => p.team === this.team);
     const out = NONE();
     if (!me || world.winner) return out;
+    this.onPlanet = me.state === 'on_planet' && !me.ship;
 
-    // one-frame key presses (menu, build, jump): press, then release for at least one frame
     if (this.tapCooldown > 0) this.tapCooldown--;
+    if (this.shootCooldown > 0) this.shootCooldown--;
+    if (this.raidCooldown > 0) this.raidCooldown--;
     const press = (key) => {
       if (this.tap || this.tapCooldown > 0) return false;
       this.tap = key;
       return true;
     };
 
-    if (me.ship) { press('jump'); return this.emitTap(out); } // AIs don't fly ships: hop out
+    if (me.ship) {
+      if (this.mode === 'pickup') { this.setMode('fly', 45 * 60); this.stats.pickups++; } // a ship picked us up: lead the raid
+      if (this.mode === 'fly') this.flyShip(world, me, out, press);
+      else press('jump'); // only Leaders fly ships, on a raid
+      return this.emitTap(out);
+    }
+    if (this.mode === 'pickup') {
+      if (this.waitForPickup(world, me, out, press)) return this.emitTap(out);
+    }
+    if (this.mode === 'fly') this.setMode('hold', 25 * 60); // the ship is gone: fortify where we are
 
     if (--this.timer <= 0) {
       this.timer = this.reaction(world);
@@ -63,49 +226,78 @@ export class AIPlayer {
       const P = me.pusher;
       if (plan.kind === 'build' && plan.planet === P) {
         const slotAngle = P.angle + plan.slot * P.buildingArc;
-        const cur = pdir(P.x, P.y, me.x, me.y);
-        const d = angleDiff(cur, slotAngle);
+        const d = angleDiff(pdir(P.x, P.y, me.x, me.y), slotAngle);
         const tolerance = P.buildingArc * 0.3;
-        if (Math.abs(d) > tolerance) {
-          // walking "right" moves clockwise (towards smaller angles)
-          if (d > 0) out.left = true; else out.right = true;
+        const cost = world.cfg.buildings[plan.menu - 1].cost;
+        const waitSecs = me.res >= cost ? 0 : (cost - me.res) / Math.max(0.1, me.resRate);
+        if (waitSecs > 1.5) {
+          // energy is far away: don't stand at the slot, run back and forth around it
+          this.waitFrames++;
+          this.idleRun(world, me, out);
+        } else if (Math.abs(d) > tolerance) {
+          if (d > 0) out.left = true; else out.right = true; // "right" walks clockwise
         } else if (me.selected !== plan.menu) {
           press(this.menuDirection(me, plan.menu));
-        } else if (me.res >= world.cfg.buildings[plan.menu - 1].cost && me.canBuild(world)) {
+        } else if (me.res >= cost && me.canBuild(world)) {
           if (!press('shoot')) return this.emitTap(out);
           this.plan = { kind: 'wait' };
+          this.waitFrames = 0;
           this.timer = Math.min(this.timer, 4);
           this.buildDelay = this.level === 'easy' ? 120 + Math.floor(this.rng.random(240)) : this.level === 'medium' ? 30 : 0;
+        } else {
+          this.idleRun(world, me, out); // a moment from affording it: keep moving
         }
+      } else if (plan.kind === 'expand' && plan.from === P && plan.launched) {
+        // jumped but fell back onto the same planet: try again, give up after three tries
+        plan.launched = false;
+        plan.tries = (plan.tries || 0) + 1;
+        if (plan.tries >= 3) this.plan = { kind: 'wait' };
+        this.idleRun(world, me, out);
       } else if (plan.kind === 'expand' && plan.from === P) {
         // walk to the side of the planet that faces the target, then jump
         const want = pdir(P.x, P.y, plan.target.x, plan.target.y);
-        const cur = pdir(P.x, P.y, me.x, me.y);
-        const d = angleDiff(cur, want);
+        const d = angleDiff(pdir(P.x, P.y, me.x, me.y), want);
         if (Math.abs(d) > 12) { if (d > 0) out.left = true; else out.right = true; }
         else if (press('jump')) plan.launched = true;
+      } else {
+        this.idleRun(world, me, out);
       }
     } else if (plan.kind === 'expand' && plan.target) {
-      // in the air: steer towards the target, use the jetpack to climb away from the wrong planet
-      const T = plan.target;
-      const vdir = pdir(0, 0, me.hspeed, me.vspeed);
-      const tdir = pdir(me.x, me.y, T.x, T.y);
-      const c = compareAngles(vdir, tdir);
-      if (c > 3) out.right = true; else if (c < -3) out.left = true;
-      // jetpack until the target is the planet pulling us in (then gravity lands us there)
-      const nearest = world.nearestPlanetSurface(me);
-      const reserve = this.level === 'hard' ? 15 : this.level === 'medium' ? 30 : 70;
-      if (nearest && nearest !== T && me.res > reserve && me.state !== 'jumping') {
-        if (!this.jetHold) { if (press('jump')) this.jetHold = true; } // a fresh press starts the jetpack
-        else out.jump = true; // keep holding
-      } else {
-        this.jetHold = false;
-      }
+      this.steerInAir(world, me, plan.target, out, press);
     }
     return this.emitTap(out);
   }
 
+  /** nothing to do on a planet: run back and forth (never stand still) */
+  idleRun(world, me, out) {
+    const g = world.cfg.game;
+    if (this.idleLeft <= 0) {
+      this.idleDir = -this.idleDir;
+      this.idleLeft = g.aiIdleRunMin + this.rng.random(Math.max(0, g.aiIdleRunMax - g.aiIdleRunMin));
+    }
+    this.idleLeft -= g.playerMoveSpeed;
+    if (this.idleDir > 0) out.right = true; else out.left = true;
+  }
+
+  /** in the air: steer towards the target, jetpack away from the wrong planet */
+  steerInAir(world, me, T, out, press) {
+    const vdir = pdir(0, 0, me.hspeed, me.vspeed);
+    const c = compareAngles(vdir, pdir(me.x, me.y, T.x, T.y));
+    if (c > 3) out.right = true; else if (c < -3) out.left = true;
+    const nearest = world.nearestPlanetSurface(me);
+    const lvl = this.level === 'hard' ? 0.6 : this.level === 'medium' ? 1 : 2;
+    const reserve = this.dials.jetReserve * lvl;
+    if (nearest && nearest !== T && me.res > reserve && me.state !== 'jumping') {
+      if (!this.jetHold) { if (press('jump')) this.jetHold = true; } // a fresh press starts the jetpack
+      else out.jump = true;
+    } else {
+      this.jetHold = false;
+    }
+  }
+
   emitTap(out) {
+    // standing still on a planet (for the balancing runs; should be close to 0)
+    if (this.onPlanet) { this.stats.frames++; if (!this.tap && !out.left && !out.right) this.stats.still++; }
     if (this.tap) {
       out[this.tap] = true;
       this.tap = null;
@@ -120,79 +312,281 @@ export class AIPlayer {
     return ((j - i + n) % n) <= n / 2 ? 'down' : 'up';
   }
 
-  /** free building slot indices on a planet */
-  freeSlots(world, P) {
-    const g = world.cfg.game;
-    const free = [];
-    for (let k = 0; k < P.maxBuilding; k++) {
-      const a = P.angle + k * P.buildingArc;
-      const x = P.x + Math.cos(a * Math.PI / 180) * P.size / 2, y = P.y - Math.sin(a * Math.PI / 180) * P.size / 2;
-      let taken = false;
-      for (const s of world.structures) if (!s.dead && pdist(x, y, s.x, s.y) <= g.structureRadius + 2) { taken = true; break; }
-      if (!taken) free.push(k);
+  setMode(mode, frames = 0) { this.mode = mode; this.modeTimer = frames; }
+
+  // ------------------------------------------------------------------ Leader raids
+  /** floating after the jump: hold Up so a ship of ours comes and picks us up */
+  waitForPickup(world, me, out, press) {
+    if (this.plan.kind === 'launch' && me.state === 'on_planet') {
+      if (press('jump')) this.plan = { kind: 'wait' }; // jump off the planet, then call a ship
+      return true;
     }
-    return free;
+    if (--this.modeTimer <= 0 || me.state === 'on_planet' && this.modeTimer < 200) {
+      // nobody came: try again later, or give up raiding for a while
+      this.raidFails++;
+      this.raidCooldown = this.raidFails >= 3 ? 60 * 60 : 15 * 60;
+      this.setMode('normal');
+      return false;
+    }
+    if (me.state === 'in_space') {
+      out.up = true;
+      // the nearest own ship: steer towards it a little
+      let best = null, bd = Infinity;
+      for (const s of world.ships) {
+        if (s.team !== this.team || s.pilotRef) continue;
+        const d = pdist(s.x, s.y, me.x, me.y);
+        if (d < bd) { bd = d; best = s; }
+      }
+      if (best) {
+        const c = compareAngles(pdir(0, 0, me.hspeed, me.vspeed), pdir(me.x, me.y, best.x, best.y));
+        if (c > 3) out.right = true; else if (c < -3) out.left = true;
+      }
+    }
+    return true;
   }
 
-  /** what to build next (menu number) */
-  chooseBuilding(world, me) {
-    const B = world.cfg.buildings;
-    const gen = B.find((b) => b.name === 'generator');
-    const supply = me.resSupply + 1, usage = -me.resUsage;
-    const byName = (n) => B.find((b) => b.name === n);
-    const affordUpkeep = (b) => supply - usage + b.supply >= (this.level === 'hard' ? 1 : 0);
-    if (me.prodState !== 0 || supply - usage < 2) return gen.menu;
-    let options;
-    if (this.level === 'easy') options = ['eye_factory', 'dog_factory', 'generator', 'eye_factory'];
-    else if (this.level === 'medium') options = ['eye_factory', 'dog_factory', 'dog_factory', 'bird_factory', 'turret', 'generator'];
-    else {
-      const P = me.pusher;
-      const enemyShipsNear = world.ships.some((s) => s.team !== this.team && pdist(s.x, s.y, me.x, me.y) < 1800);
-      const towersHere = P ? world.structures.filter((s) => s.planet === P && s.team === this.team && s.def.isGun).length : 0;
-      if (enemyShipsNear && towersHere < 2) options = ['turret'];
-      else options = ['dog_factory', 'eye_factory', 'bird_factory', 'turret', 'octo_factory', 'dog_factory'];
+  /** in a ship: lead the army to the raid target, eject over it */
+  flyShip(world, me, out, press) {
+    const ship = me.ship;
+    let T = this.raidTarget;
+    if (!T || T.team !== this.enemy && T.team !== -1) T = this.raidTarget = this.pickRaidTarget(world, me);
+    if (!T || --this.modeTimer <= 0) { press('jump'); this.setMode('hold', 20 * 60); return; }
+    const want = pdir(ship.x, ship.y, T.x, T.y);
+    const diff = compareAngles(ship.angle, want);
+    if (diff > 4) out.left = true; else if (diff < -4) out.right = true;
+    // keep a pace the escort can follow (birds are slower than dogs)
+    if (Math.abs(diff) < 40 && ship.speed < 3.6) out.up = true;
+    // fire at enemies ahead
+    if (this.shootCooldown <= 0) {
+      const e = world.findEnemy(ship, ship.def.targets, ship.def.stopDistance * 2);
+      if (e && Math.abs(compareAngles(ship.angle, pdir(ship.x, ship.y, e.x, e.y))) < 15) { press('shoot'); this.shootCooldown = 8; }
     }
-    const pick = byName(options[Math.floor(this.rng.random(options.length))]);
-    if (!pick) return gen.menu;
-    return affordUpkeep(pick) ? pick.menu : gen.menu;
+    if (pdist(ship.x, ship.y, T.x, T.y) - T.size / 2 < 220) {
+      press('jump'); // eject: we fall onto the target planet and fortify it
+      this.stats.ejects++;
+      this.setMode('hold', 25 * 60);
+    }
   }
 
+  /** the target enemy's planet nearest to us, preferring weakly defended ones */
+  pickRaidTarget(world, me) {
+    const sv = this.survey(world);
+    let best = null, bs = Infinity;
+    for (const T of world.planets) {
+      if (T.team !== this.enemy && T.team !== -1) continue;
+      const i = this.info(sv, T);
+      if (!i.enemy) continue;
+      const s = pdist(T.x, T.y, me.x, me.y) + i.enemyGuns * 900 + i.enemy * 60;
+      if (s < bs) { bs = s; best = T; }
+    }
+    return best;
+  }
+
+  // ------------------------------------------------------------------ decisions
   replan(world, me) {
+    this.chooseEnemy(world, me);
     if (this.buildDelay > 0) { this.buildDelay -= this.reaction(world); return; }
     if (me.state !== 'on_planet' || !me.pusher) return; // keep the current plan while flying
+    const D = this.dials;
     const P = me.pusher;
+    const sv = this.survey(world);
+    const here = this.info(sv, P);
     const free = this.freeSlots(world, P);
-    // stick to a plan that is still valid (otherwise the AI would change its mind every reaction)
     const plan = this.plan;
-    if (plan.kind === 'build' && plan.planet === P && free.includes(plan.slot)) return;
-    if (plan.kind === 'expand' && plan.from === P && this.freeSlots(world, plan.target).length) return;
-    const mineHere = world.structures.filter((s) => s.planet === P && s.team === this.team).length;
-    const expandAfter = this.level === 'easy' ? Infinity : this.level === 'medium' ? 3 : 4;
-    const wantsExpand = !free.length || (mineHere >= expandAfter && this.rng.random(1) < (this.level === 'hard' ? 0.5 : 0.35));
 
-    if (wantsExpand) {
-      // nearest planet with free slots that isn't fully mine; neutral ones first
-      let best = null, bestScore = Infinity;
-      for (const T of world.planets) {
-        if (T === P) continue;
-        if (!this.freeSlots(world, T).length) continue;
-        const d = pdist(P.x, P.y, T.x, T.y) - P.size / 2 - T.size / 2;
-        const score = d * (T.team === 0 ? 1 : T.team === this.team ? 1.6 : 1.3);
-        if (score < bestScore) { bestScore = score; best = T; }
+    // waited too long for energy: go somewhere useful meanwhile (never stand around)
+    if (this.waitFrames > world.cfg.game.aiWaitJumpSeconds * 60) {
+      this.waitFrames = 0;
+      const T = this.expansionTarget(world, me, P, sv, false);
+      if (T) { this.plan = { kind: 'expand', from: P, target: T, launched: false }; return; }
+    }
+    // stick to a plan that is still valid (otherwise the AI would change its mind every reaction)
+    if (plan.kind === 'build' && plan.planet === P && free.includes(plan.slot)) return;
+    if (plan.kind === 'expand' && plan.from === P) return;
+
+    // ---- modes (Leader raids, fortify, return home)
+    if (this.mode === 'hold') {
+      // fortify a conquered/raided planet with eyes, then go home
+      if (--this.modeTimer <= 0 || here.myEyes >= Math.max(3, Math.round(D.frontierEyes)) || !free.length) {
+        this.setMode('return');
+      } else if (free.length) {
+        const eye = world.cfg.buildings.find((b) => b.name === 'eye_factory');
+        if (eye) { this.planBuild(world, me, P, free, eye.menu); return; }
       }
-      if (best) { this.plan = { kind: 'expand', from: P, target: best, launched: false }; return; }
+    }
+    if (this.mode === 'return') {
+      this.setMode('normal');
+      const home = this.homePlanet(world, sv, P);
+      if (home && home !== P) { this.plan = { kind: 'expand', from: P, target: home, launched: false }; return; }
+    }
+    if (this.mode === 'normal' && this.raidCooldown <= 0 && D.raid > 0 && me.res > 20) {
+      const army = world.ships.filter((s) => s.team === this.team && (s.def.name === 'dog_ship' || s.def.name === 'bird_ship')
+        && pdist(s.x, s.y, me.x, me.y) < 2200).length;
+      if (army >= D.raidSize) {
+        this.raidCooldown = 10 * 60;
+        if (this.roll(D.raid)) {
+          this.raidTarget = this.pickRaidTarget(world, me);
+          if (this.raidTarget) {
+            this.setMode('pickup', 6 * 60);
+            this.stats.raids++;
+            this.plan = { kind: 'launch' };
+            return;
+          }
+        }
+      }
+    }
+
+    // ---- under attack: defend or leave
+    if (here.mine >= 2 && this.threatened(world, P) && here.myGuns + here.myEyes < D.defMin) {
+      if (!this.threatChoice || this.threatChoice.planet !== P || world.frame > this.threatChoice.until) {
+        this.threatChoice = { planet: P, hold: this.roll(D.hold), until: world.frame + 20 * 60 };
+      }
+      if (this.threatChoice.hold && free.length) {
+        const menu = this.defenceBuilding(world, me);
+        if (menu) { this.planBuild(world, me, P, free, menu); return; }
+      } else if (!this.threatChoice.hold) {
+        const T = this.expansionTarget(world, me, P, sv, false, true);
+        if (T) { this.plan = { kind: 'expand', from: P, target: T, launched: false }; return; }
+      }
+    }
+
+    // ---- expand?
+    const myPlanets = me.planets;
+    const filled = P.maxBuilding ? (P.maxBuilding - free.length) / P.maxBuilding : 1;
+    const gensFirst = here.myGens < Math.round(D.gensPerPlanet) && free.length > 0;
+    // expand chance is per half second, whatever the reaction time
+    const pExpand = 1 - Math.pow(1 - Math.min(0.99, D.expand), this.reaction(world) / 30);
+    // while the economy is below target, stay and build (moving costs time) — unless this style spreads out
+    const ecoFirst = me.resRate < D.ecoSpare && !this.roll(D.spread);
+    const wantsExpand = !free.length || (!gensFirst && !ecoFirst && here.mine > 0 && filled >= D.fill && this.roll(pExpand * (this.level === 'easy' ? 0.4 : 1)));
+    if (wantsExpand) {
+      const capped = myPlanets >= D.maxPlanets;
+      const T = this.expansionTarget(world, me, P, sv, capped);
+      if (T) { this.plan = { kind: 'expand', from: P, target: T, launched: false }; return; }
     }
     if (free.length) {
-      const menu = this.chooseBuilding(world, me);
-      const cur = pdir(P.x, P.y, me.x, me.y) - P.angle;
-      let bestK = free[0], bestD = Infinity;
-      for (const k of free) {
-        const d = Math.abs(angleDiff(cur, k * P.buildingArc));
-        if (d < bestD) { bestD = d; bestK = k; }
-      }
-      this.plan = { kind: 'build', planet: P, slot: bestK, menu };
-    } else {
-      this.plan = { kind: 'wait' };
+      const menu = gensFirst ? this.menuOf(world, 'generator') : this.chooseBuilding(world, me, P, sv);
+      if (menu) { this.planBuild(world, me, P, free, menu); return; }
     }
+    this.plan = { kind: 'wait' };
+  }
+
+  menuOf(world, name) { return world.cfg.buildings.find((b) => b.name === name)?.menu || 0; }
+
+  planBuild(world, me, P, free, menu) {
+    const cur = pdir(P.x, P.y, me.x, me.y) - P.angle;
+    let bestK = free[0], bestD = Infinity;
+    for (const k of free) {
+      const d = Math.abs(angleDiff(cur, k * P.buildingArc));
+      if (d < bestD) { bestD = d; bestK = k; }
+    }
+    this.plan = { kind: 'build', planet: P, slot: bestK, menu };
+  }
+
+  /** the planet with most of our buildings, as far from the enemy as possible */
+  homePlanet(world, sv, P) {
+    let best = null, bs = -Infinity;
+    for (const T of world.planets) {
+      const i = this.info(sv, T);
+      if (!i.mine) continue;
+      const s = i.mine * 200 + this.enemyDist(world, T.x, T.y) * 0.3 + (i.total < T.maxBuilding ? 300 : 0);
+      if (s > bs) { bs = s; best = T; }
+    }
+    return best;
+  }
+
+  /**
+   * Where to go next. capped: only own planets with room, or one frontier planet (Technology / Leader).
+   * safe: running away from an attack (prefer planets far from the enemy).
+   */
+  expansionTarget(world, me, P, sv, capped, safe = false) {
+    const D = this.dials;
+    const g = world.cfg.game;
+    const late = g.winByTime && world.timeLeft >= 0 && world.timeLeft < world.timeLimitFrames * 0.3;
+    const stealing = D.steal > 0 && (late || !world.planets.some((T) => T.team === 0 && this.info(sv, T).total < T.maxBuilding));
+    const eHere = this.enemyDist(world, P.x, P.y);
+    // push towards the enemy while the economy is healthy, consolidate in safer places while it is not
+    const frontier = me.resRate >= D.ecoSpare ? D.frontier : D.frontier * 0.2;
+    let best = null, bs = Infinity;
+    for (const T of world.planets) {
+      if (T === P) continue;
+      const i = this.info(sv, T);
+      if (i.total >= T.maxBuilding) continue; // full
+      const d = pdist(P.x, P.y, T.x, T.y) - P.size / 2 - T.size / 2;
+      if (d > 3500) continue;
+      let s = d;
+      if (T.team === 0) s /= D.neutral;
+      else if (T.team === this.team) s *= capped ? 0.5 : 1.4;
+      else if (stealing && i.enemy <= 3 && !i.enemyGuns) s *= 0.6; // weakly held: take it
+      else s *= 1.3;
+      if (capped && !i.mine && !(T.team === 0 && this.enemyDist(world, T.x, T.y) < eHere && this.roll(0.5))) continue;
+      const gain = eHere - this.enemyDist(world, T.x, T.y); // > 0: closer to the enemy
+      s -= (safe ? -1 : 1) * Math.max(-1500, Math.min(1500, gain)) * (safe ? 0.8 : frontier * 0.8);
+      s += i.enemyGuns * 700;
+      if (s < bs) { bs = s; best = T; }
+    }
+    return best;
+  }
+
+  defenceBuilding(world, me) {
+    const D = this.dials;
+    const turret = world.cfg.buildings.find((b) => b.name === 'turret');
+    const eye = world.cfg.buildings.find((b) => b.name === 'eye_factory');
+    const spare = me.resRate;
+    const useTurret = turret && this.rng.random(D.defEye + D.defTurret) >= D.defEye;
+    if (useTurret && me.res + spare * 3 >= turret.cost) return turret.menu;
+    if (eye && spare + eye.supply >= 0) return eye.menu;
+    return turret ? turret.menu : 0;
+  }
+
+  /** what to build next on planet P (menu number) */
+  chooseBuilding(world, me, P, sv) {
+    const D = this.dials;
+    const B = world.cfg.buildings;
+    const byName = (n) => B.find((b) => b.name === n);
+    const gen = byName('generator');
+    const spare = me.resRate; // energy/s after upkeep
+    const count = (n) => sv.mineByType[n] || 0;
+    if (!gen) return B[0].menu;
+    if (me.prodState !== 0 || spare < 2) return gen.menu;
+    // easy AIs sometimes just pick something
+    if (this.level === 'easy' && this.roll(0.25)) {
+      const b = B[Math.floor(this.rng.random(B.length))];
+      return spare + b.supply >= 0 ? b.menu : gen.menu;
+    }
+    const affordUpkeep = (b) => spare + b.supply >= (this.level === 'hard' ? 1 : 0.5);
+    // frontier planet (closer to the enemy than our home): eyes first (Technology / Leader)
+    const here = this.info(sv, P);
+    const home = this.homePlanet(world, sv, P);
+    const frontier = home && home !== P && this.enemyDist(world, P.x, P.y) < this.enemyDist(world, home.x, home.y) - 300;
+    const eye = byName('eye_factory');
+    if (frontier && eye && here.myEyes < Math.round(D.frontierEyes) && affordUpkeep(eye)) return eye.menu;
+    // Aggressive: get the first dog factory out early
+    const dog = byName('dog_factory');
+    if (dog && !count('dog_factory') && spare >= 10 && this.roll(D.firstDog)) return dog.menu;
+    // economy first
+    if (spare < D.ecoSpare || me.planets < D.armyPlanets || this.roll(D.genAbove)) return gen.menu;
+    // army mix, with unlocks
+    const options = [];
+    for (const name of ARMY) {
+      const b = byName(name);
+      if (!b) continue;
+      let w = D[WEIGHT_KEY[name]];
+      if (name === 'bird_factory' && (spare < D.birdSpare || count('dog_factory') < Math.round(D.birdDogs))) w = 0;
+      if (name === 'octo_factory' && (spare < D.octoSpare || me.planets < D.octoPlanets)) w = 0;
+      if (w > 0 && affordUpkeep(b)) options.push([b, w]);
+    }
+    // Technology: save up for an abomination instead of spending on smaller things
+    const octo = byName('octo_factory');
+    if (octo && options.some(([b]) => b === octo)) {
+      if (!this.savingOcto && this.roll(D.saveOcto)) this.savingOcto = true;
+      if (this.savingOcto) { this.savingOcto = false; return octo.menu; }
+    }
+    if (!options.length) return gen.menu;
+    let total = 0;
+    for (const [, w] of options) total += w;
+    let r = this.rng.random(total);
+    for (const [b, w] of options) { if ((r -= w) <= 0) return b.menu; }
+    return options[options.length - 1][0].menu;
   }
 }

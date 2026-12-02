@@ -15,6 +15,39 @@ const UI_GREEN = 'rgb(76,215,42)', UI_RED = 'rgb(217,38,37)';
 const FONT = '"Courier New", ui-monospace, monospace';
 const colorOf = (t) => COLORS[t] || '#fff';
 
+/** soft round glow in a team colour (pre-rendered once per colour) */
+const glowCache = new Map();
+function glowSprite(color) {
+  let c = glowCache.get(color);
+  if (!c) {
+    c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const g = c.getContext('2d');
+    const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grad.addColorStop(0, color); grad.addColorStop(0.45, color); grad.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 64, 64);
+    glowCache.set(color, c);
+  }
+  return c;
+}
+
+/** player aura: faint colour wash fading out to a slowly turning dotted edge */
+function drawAura(ctx, p, r, own) {
+  const col = colorOf(p.team);
+  const t = performance.now() / 1000;
+  ctx.save();
+  ctx.globalAlpha = own ? 0.09 : 0.06;
+  ctx.drawImage(glowSprite(col), p.x - r * 1.25, p.y - r * 1.25, r * 2.5, r * 2.5);
+  ctx.globalAlpha = own ? 0.45 : 0.3;
+  ctx.strokeStyle = col;
+  ctx.lineWidth = 3;
+  ctx.setLineDash([3, 14]);
+  ctx.lineDashOffset = -t * 12;
+  ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.stroke();
+  ctx.restore();
+}
+
 /** draw a 2-frame (blue/red) unit sprite for any team */
 function unit(ctx, name, team, x, y, xs = 1, ys = 1, angle = 0, alpha = 1) {
   if (team <= 2) drawSprite(ctx, name, Math.max(0, team - 1), x, y, xs, ys, angle, alpha);
@@ -112,7 +145,7 @@ function healthbar(ctx, x, y, frac) {
  * World view centred on `focus`, drawn into a port of the canvas.
  * @param {CanvasRenderingContext2D} ctx @param {ViewModel} vm
  * @param {{x:number,y:number}} focus
- * @param {{x:number,y:number,w:number,h:number,anchorY:number,zoom?:number}} port zoom < 1 shows more of the world
+ * @param {{x:number,y:number,w:number,h:number,anchorY:number,zoom?:number,me?:number|null}} port zoom < 1 shows more of the world; me = whose aura is drawn brighter
  */
 function drawView(ctx, vm, focus, port) {
   ensureStars(vm);
@@ -225,9 +258,21 @@ function drawView(ctx, vm, focus, port) {
   // explosions
   for (const f of effects) if (inView(f.x, f.y, 200)) drawEffect(ctx, f);
 
+  // player auras (under the ships)
+  const auraR = G.auraRadius;
+  if (auraR > 0) for (const p of vm.pilots) if (inView(p.x, p.y, auraR)) drawAura(ctx, p, auraR, p.team === port.me);
+
   // ships (depth -10)
+  const pulse = 0.7 + 0.3 * Math.sin(performance.now() / 260);
   for (const s of vm.ships) {
     if (!inView(s.x, s.y, 80)) continue;
+    if (s.aura) {
+      // boosted by its pilot's aura: soft pulsing glow under the ship
+      const gr = s.def.radius * 2.6;
+      ctx.globalAlpha = 0.55 * pulse;
+      ctx.drawImage(glowSprite(colorOf(s.team)), s.x - gr, s.y - gr, gr * 2, gr * 2);
+      ctx.globalAlpha = 1;
+    }
     const a = ((s.angle % 360) + 360) % 360;
     const flip = a > 90 && a < 270 ? -1 : 1;
     unit(ctx, s.def.sprite, s.team, s.x, s.y, 1, flip, s.angle);
@@ -398,8 +443,8 @@ function drawMinimap(ctx, vm, r, me, cam = null) {
 export function renderCouch(ctx, vm) {
   ctx.clearRect(0, 0, W, H);
   const [p1, p2] = vm.pilots;
-  if (p1) drawView(ctx, vm, p1, { x: 0, y: 0, w: 960, h: 1080, anchorY: 360 });
-  if (p2) drawView(ctx, vm, p2, { x: 960, y: 0, w: 960, h: 1080, anchorY: 360 });
+  if (p1) drawView(ctx, vm, p1, { x: 0, y: 0, w: 960, h: 1080, anchorY: 360, me: 1 });
+  if (p2) drawView(ctx, vm, p2, { x: 960, y: 0, w: 960, h: 1080, anchorY: 360, me: 2 });
   drawDashboard(ctx, vm);
 }
 
@@ -524,26 +569,31 @@ function drawKeyGuide(ctx, vm, mine, held, me) {
 /** players and planet counts (top-left), with the match clock and ping */
 function drawScoreboard(ctx, vm, me, extra = {}) {
   const rows = [...vm.pilots].sort((a, b) => b.planets - a.planets);
-  panel(ctx, 16, 16, 330, 54 + rows.length * 30);
+  // AI play styles are only passed in spectator view: then each row gets a second, small line
+  const styles = extra.styles || {};
+  const withStyles = rows.some((p) => styles[p.team]);
+  const rowH = withStyles ? 44 : 30, pw = withStyles ? 440 : 330;
+  panel(ctx, 16, 16, pw, 54 + rows.length * rowH);
   text(ctx, shareWins(vm) ? `Hold ${vm.winNumber} of ${vm.planets.length} planets` : `${vm.planets.length} planets · most wins`, 30, 28, 18, '#bbb');
   const clk = clockText(vm);
-  if (clk) text(ctx, clk.text, 332, 28, 18, clk.color, 'right');
+  if (clk) text(ctx, clk.text, pw + 2, 28, 18, clk.color, 'right');
   rows.forEach((p, i) => {
-    const y = 58 + i * 30;
+    const y = 58 + i * rowH;
+    if (styles[p.team]) text(ctx, styles[p.team], 56, y + 23, 12, '#9ab');
     ctx.fillStyle = colorOf(p.team);
     ctx.beginPath(); ctx.arc(38, y + 10, 8, 0, Math.PI * 2); ctx.fill();
     const nm = (extra.names?.[p.team] || TEAM_NAMES[p.team]) + (extra.connected && extra.connected[p.team] === false ? ' (away)' : '');
     text(ctx, nm.slice(0, 18), 56, y, 20, p.team === me ? '#fff' : '#ccc');
-    text(ctx, String(p.planets), 330, y, 22, colorOf(p.team), 'right');
+    text(ctx, String(p.planets), pw, y, 22, colorOf(p.team), 'right');
   });
-  if (extra.ping !== undefined) text(ctx, `${extra.ping} ms`, 360, 20, 16, '#888', 'left');
+  if (extra.ping !== undefined) text(ctx, `${extra.ping} ms`, pw + 30, 20, 16, '#888', 'left');
 }
 
 export function renderOnline(ctx, vm, me, extra = {}) {
   ctx.clearRect(0, 0, W, H);
   const mine = vm.pilots.find((p) => p.team === me) || vm.pilots[0];
   if (!mine) return;
-  drawView(ctx, vm, mine, { x: 0, y: 0, w: W, h: H, anchorY: 470 });
+  drawView(ctx, vm, mine, { x: 0, y: 0, w: W, h: H, anchorY: 470, me });
   drawScoreboard(ctx, vm, me, extra);
 
   // ---- right side, bottom-aligned: energy panel at the bottom, build menu above it, bars to its right
@@ -688,7 +738,7 @@ export function spectatorMinimapRect(vm) {
  */
 export function renderSpectator(ctx, vm, cam, me, extra = {}) {
   ctx.clearRect(0, 0, W, H);
-  drawView(ctx, vm, cam, { x: 0, y: 0, w: W, h: H, anchorY: H / 2, zoom: cam.zoom });
+  drawView(ctx, vm, cam, { x: 0, y: 0, w: W, h: H, anchorY: H / 2, zoom: cam.zoom, me });
   drawScoreboard(ctx, vm, me, extra);
   const mm = spectatorMinimapRect(vm);
   panel(ctx, mm.x - 6, mm.y - 6, mm.w + 12, mm.h + 12);

@@ -51,6 +51,8 @@ What was ported faithfully, and where the web version deliberately differs.
 | Colours 3–8 | yellow, green, orange, purple, pink, white — blue art recoloured at load time |
 | Online view | single full-screen camera + new compact HUD (the original dashboard art is 2-player only) |
 
+| AI players | — | six play styles (Economy, Aggressive, Technology, Leader, Land-grabber, Saboteur), pure or blended, plus easy/medium/hard; never stand still; style shown in spectator view only — see 09-ai-styles.md, 2 Dec 2026 |
+| Player aura | — | own ships within 400 px of their pilot don't age and fire 10 % faster; full life again on leaving (option) — 2 Dec 2026 |
 | Spectator view | Tab toggles a free camera in couch and online games (drag to move, wheel to zoom, click the minimap); replaces the original's unused F1 spectator mode — decided with Gil, 2 Dec 2026 |
 
 ## Dropped (for now)

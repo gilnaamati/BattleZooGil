@@ -158,6 +158,21 @@ export class World {
   /** @param {SimEvent} e */
   emit(e) { this.events.push(e); }
 
+  /** Player aura: mark own-team ships within auraRadius of their pilot; a ship leaving it may get its life back. */
+  updateAuras() {
+    const g = this.cfg.game, r = g.auraRadius;
+    for (const s of this.ships) {
+      const was = s.inAura;
+      s.inAura = false;
+      if (r > 0 && !s.pilotRef) {
+        for (const p of this.pilots) {
+          if (p.team === s.team && Math.abs(p.x - s.x) < r && Math.abs(p.y - s.y) < r && pdist(p.x, p.y, s.x, s.y) < r) { s.inAura = true; break; }
+        }
+      }
+      if (was && !s.inAura && g.auraStopsAgeing && g.auraResetLifeOnExit) s.lifeTimer = s.def.lifespan;
+    }
+  }
+
   /** @param {PlayerInput[]} inputs indexed by player (team-1) */
   step(inputs) {
     this.events = [];
@@ -170,6 +185,7 @@ export class World {
     for (const b of this.blasts) b.step(this);
 
     // ---- alarms
+    this.updateAuras();
     for (const s of this.ships) s.alarms(this);
     for (const s of this.structures) s.alarms(this);
     this.tickProduction();
