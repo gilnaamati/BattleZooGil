@@ -57,6 +57,12 @@ Region: one EU server is fine to start.
   corners. Every player gets `spotsPerPlayer` (104) building spots split over 6–10 random planets. Win = hold 65 %.
 - **Joining mid-game**: humans (room code) or AIs (host, Esc menu 1/2/3) join a running match; the map grows by a
   strip on the right or bottom; the server sends a `map` message and snapshots carry `mv` (map version).
+- **Circular map (default online, 2 Dec 2026)** (`createCircularMap`): territory radius r = rand(1150–1400) − 40·N
+  (floor 700); territories equally spaced on a common circle of radius max((r + 125)/sin(π/N), rand(500–900) + 220·N);
+  common planets rand(1–3) + 0.75·N with 20 + 8·N spots in the middle; every planet jittered 250–900 px then spaced
+  ≥ `planetsMinSpace`; the arena is a circle around the farthest planet + `mapEdgeMargin` (1000). Spawn on each
+  territory's farthest planet. A joining player gets a territory in the widest angular gap; the circle grows and
+  everything is shifted to keep it centred. The rectangle style stays available (`onlineMapStyle`).
 - **Planets move**: positions/angles are in every snapshot (`pp`) and interpolated by the client.
 - **AI players** (`src/sim/ai.js`, server-side): produce the same key presses as a human. Easy/medium/hard differ in
   reaction time, building choices, expansion and jetpack use. Hosts add/remove them in the lobby.

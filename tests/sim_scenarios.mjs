@@ -140,6 +140,32 @@ for (let i = 0; i < 300; i++) w.step([mk(), mk()]);
   ok(minGap > 0 && outside === 0, `planets never overlap (min gap ${Math.round(minGap)} px) and stay inside the map`);
 }
 
+// 11. circular map: equal territories, every player the same spots, legal spacing, start on the outermost planet
+{
+  for (const n of [2, 5, 8]) {
+    const ww = new World({ seed: 40 + n, players: n, mapStyle: 'circular' });
+    const m = ww.map, g = ww.cfg.game;
+    const spots = [...Array(n)].map((_, k) => ww.planets.filter((p) => p.territory === k + 1).reduce((s, p) => s + p.maxBuilding, 0));
+    let minGap = Infinity, beyond = 0;
+    for (let i = 0; i < ww.planets.length; i++) {
+      const a = ww.planets[i];
+      if (Math.hypot(a.x - m.cx, a.y - m.cy) + a.size / 2 > m.W / 2 - g.mapEdgeMargin + 1) beyond++;
+      for (let j = i + 1; j < ww.planets.length; j++) { const b = ww.planets[j]; minGap = Math.min(minGap, Math.hypot(a.x - b.x, a.y - b.y) - a.size / 2 - b.size / 2); }
+    }
+    const outermost = m.spawns.every((sp, k) => {
+      const mine = ww.planets.filter((p) => p.territory === k + 1);
+      const far = Math.max(...mine.map((p) => Math.hypot(p.x - m.cx, p.y - m.cy) + p.size / 2));
+      return Math.abs(Math.hypot(sp.planet.x - m.cx, sp.planet.y - m.cy) + sp.planet.size / 2 - far) < 1e-6;
+    });
+    ok(spots.every((s) => s === g.spotsPerPlayer) && minGap >= g.planetsMinSpace - 1 && beyond === 0 && outermost && m.W === m.H && m.cornerR === m.W / 2,
+      `circular map, ${n} players: ${spots[0]} spots each, min gap ${Math.round(minGap)}, ${ww.planets.length} planets in a round map of ${m.W}, start on outermost planets`);
+  }
+  const ww = new World({ seed: 50, players: 3, mapStyle: 'circular' });
+  const w0 = ww.W;
+  ww.addPlayer();
+  ok(ww.W > w0 && ww.planets.filter((p) => p.territory === 4).reduce((s, p) => s + p.maxBuilding, 0) === ww.cfg.game.spotsPerPlayer, `circular map grows when a player joins (${w0} -> ${ww.W})`);
+}
+
 // 7. win condition
 w = new World({ seed: 13 });
 for (const p of w.planets.slice(0, 11)) {

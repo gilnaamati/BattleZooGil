@@ -20,11 +20,11 @@ ok(room.players.length === 3 && room.players.filter((p) => p.ai).length === 2, '
 const ai = room.players.find((p) => p.ai === 'easy');
 host.send({ t: 'removeAI', id: ai.id }); await sleep(150);
 ok(host.last.room.players.length === 2, 'host removed the easy AI');
-host.send({ t: 'start', params: { game: { spotsPerPlayer: 80, planetsPerPlayerMin: 5, planetsPerPlayerMax: 5, bogus: 3 }, buildings: { generator: { cost: 5 } } } });
+host.send({ t: 'start', params: { game: { onlineMapStyle: 'rectangle', spotsPerPlayer: 80, planetsPerPlayerMin: 5, planetsPerPlayerMax: 5, bogus: 3 }, buildings: { generator: { cost: 5 } } } });
 await sleep(400);
 const init = host.last.start?.init;
 ok(init && init.cfg.game.spotsPerPlayer === 80 && init.cfg.buildings[0].cost === 5 && init.cfg.game.bogus === undefined, 'host parameters reach the match (unknown keys ignored)');
-ok(init && init.planets.length === 10 && init.players === 2, `random map: 2 players x 5 planets = ${init?.planets.length}`);
+ok(init && init.planets.length === 10 && init.players === 2, `rectangle map: 2 players x 5 planets = ${init?.planets.length}`);
 const spots = init.planets.reduce((a, p) => a + p[6], 0);
 ok(spots === 160, `building spots = 2 x 80 = ${spots}`);
 await sleep(12000);

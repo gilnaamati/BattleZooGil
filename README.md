@@ -8,7 +8,7 @@ animal-ship factories and fight for control of the map. Hold the majority of the
 
 - **Couch** — 2 players on one screen (split screen), keyboard and/or gamepads. Works offline.
 - **Online** — 2–8 players, free-for-all, each on their own device, plus AI players (easy / medium / hard). The map
-  is generated from one random area per player, and players or AIs can join a running match (the map grows). Uses the public server
+  is generated from one random area per player (circular layout by default, rectangular as an option), and players or AIs can join a running match (the map grows). Uses the public server
   **https://battlezoo.onrender.com** (Render free plan, Frankfurt): if nobody played for 15 min it needs ~1 min to wake up.
 
 ## Controls
@@ -75,7 +75,7 @@ index.html            entry point (no build step, plain ES modules)
 src/sim/              the game simulation — no DOM, deterministic RNG; runs in the browser and on the server
   data.js             all unit/building/weapon stats (from the original bz_data.txt)
   world.js            World.step(inputs): GameMaker event order (begin → alarms → step → end)
-  planets.js          map generation (mirrored duel map; rotationally symmetric map for 3–8 players)
+  planets.js          map generation (mirrored duel map; circular and rectangle random maps)
   pilot.js ship.js structure.js weapons.js gm.js
 src/net/protocol.js   wire format shared by server and client
 src/client/           browser: rendering, HUD, input, audio, lobby, snapshot interpolation

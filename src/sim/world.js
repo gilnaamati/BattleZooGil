@@ -15,7 +15,7 @@ import { Projectile, Blast } from './weapons.js';
 export class World {
   /**
    * @param {{seed?:number, players?:number, menuOrder?:number[], cfg?:import('./data.js').Config,
-   *   mapStyle?:'classic'|'random'}} [opts]
+   *   mapStyle?:'classic'|'circular'|'rectangle'|'random'}} [opts]
    */
   constructor(opts = {}) {
     /** all parameters for this game (see data.js makeConfig) */
@@ -76,11 +76,19 @@ export class World {
   addPlayer() {
     const team = this.pilots.reduce((m, p) => Math.max(m, p.team), 0) + 1;
     if (team > this.cfg.game.maxPlayers) return null;
-    const spawn = expandMap(this.rng, () => this._id++, this.cfg, this.map);
+    const { spawn, dx, dy } = expandMap(this.rng, () => this._id++, this.cfg, this.map);
+    if (dx || dy) this.shiftAll(dx, dy);
     this.players = Math.max(this.players, team);
     this.mapVersion++;
     this.emit({ type: 'message', team: 0, text: 'A NEW PLAYER JOINED — THE MAP GREW', color: 'yellow' });
     return this.addPilot(team, spawn);
+  }
+
+  /** move everything except planets (the map generator already moved those) — used when a round map grows */
+  shiftAll(dx, dy) {
+    for (const list of [this.pilots, this.ships, this.projectiles, this.blasts]) for (const e of list) { e.x += dx; e.y += dy; }
+    if (this.ships) for (const s of this.ships) { if (s.xPatrol || s.yPatrol) { s.xPatrol += dx; s.yPatrol += dy; } }
+    for (const s of this.structures) s.followPlanet();
   }
 
   /** true if (x,y) is more than `margin` outside the (rounded) arena */

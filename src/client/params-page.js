@@ -6,14 +6,32 @@ import { loadOverrides, saveOverrides, countChanged } from './params.js';
 /** [title, [key, label, help][]] — sections of the general game parameters
  * @type {[string, string[][]][]} */
 const SECTIONS = [
-  ['Online map (random, grows with the players)', [
-    ['onlineMapStyle', 'Online map style', '"random" = built from player areas (any player count). "classic" = original mirrored map, 2 players only'],
-    ['spotsPerPlayer', 'Building spots per player', 'Every player\'s area gets this many building spots in total (the original had 104 per side)'],
+  ['Circular map (default online)', [
+    ['playerCircleRadiusMin', 'Player territory radius — min', 'Every player gets a circle of the same radius, chosen at random between min and max …'],
+    ['playerCircleRadiusMax', 'Player territory radius — max', ''],
+    ['playerCircleRadiusPerPlayer', 'Territory radius per player', '… plus this × number of players (negative: more players = smaller territories)'],
+    ['playerCircleRadiusFloor', 'Territory radius — never below', ''],
+    ['playerCircleGap', 'Gap between neighbouring territories', ''],
+    ['commonRadiusMin', 'Common circle radius — min', 'Territories are centred on the edge of this circle: random between min and max …'],
+    ['commonRadiusMax', 'Common circle radius — max', ''],
+    ['commonRadiusPerPlayer', 'Common circle radius per player', '… plus this × players; never smaller than needed for equally spaced, non-overlapping territories'],
+    ['commonPlanetsMin', 'Common planets — min', 'Neutral planets in the shared middle: random between min and max …'],
+    ['commonPlanetsMax', 'Common planets — max', ''],
+    ['commonPlanetsPerPlayer', 'Common planets per player', '… plus this × players (added to both)'],
+    ['commonSpotsBase', 'Common building spots — base', 'Total spots on the common planets: base + per player × players'],
+    ['commonSpotsPerPlayer', 'Common building spots per player', ''],
+    ['planetJitterMin', 'Random planet shift — min', 'After placing, every planet moves this far in a random direction, so the map looks organic'],
+    ['planetJitterMax', 'Random planet shift — max', ''],
+    ['mapEdgeMargin', 'Map edge margin', 'The round map encloses the planet farthest from the centre plus this margin'],
+  ]],
+  ['Player territories & rectangle map', [
+    ['onlineMapStyle', 'Online map style', '"circular" = player territories around a common centre (see the Circular map section). "rectangle" = one rectangular area per player. "classic" = original mirrored map, 2 players only'],
+    ['spotsPerPlayer', 'Building spots per player', 'Every player\'s territory (circle or rectangle) gets this many building spots in total (the original had 104 per side)'],
     ['planetsPerPlayerMin', 'Planets per player — min', 'The spots are split over a random number of planets in this range'],
     ['planetsPerPlayerMax', 'Planets per player — max', ''],
     ['spotsPerPlanetMin', 'Spots per planet — min', 'Smallest planet (planet size grows with its spots)'],
     ['spotsPerPlanetMax', 'Spots per planet — max', 'Biggest planet'],
-    ['areaWidthMin', 'Player area width — min', 'Each player adds a rectangle of random size to the map'],
+    ['areaWidthMin', 'Player area width — min', 'Rectangle map: each player adds a rectangle of random size'],
     ['areaWidthMax', 'Player area width — max', ''],
     ['areaHeightMin', 'Player area height — min', ''],
     ['areaHeightMax', 'Player area height — max', ''],
@@ -25,7 +43,7 @@ const SECTIONS = [
     ['allowJoinMidGame', 'Allow joining a running match', 'A player (or AI) joining mid-game adds one more player area to the map'],
   ]],
   ['Classic map (couch / 2 players)', [
-    ['couchMapStyle', 'Couch map style', '"classic" = the original mirrored map, "random" = the online map generator'],
+    ['couchMapStyle', 'Couch map style', '"classic" = the original mirrored map, "circular" or "rectangle" = the online map generators'],
     ['arenaWidth', 'Arena width', ''], ['arenaHeight', 'Arena height', ''],
     ['planetsPerSide', 'Planets per side', ''], ['buildingSpots', 'Building spots per side', ''],
     ['buildingPDev', 'Planet size variation (spots)', ''], ['winNumber', 'Planets needed to win', ''],
@@ -69,7 +87,7 @@ const SECTIONS = [
     ['aiHardReaction', 'Hard — frames between decisions', ''],
   ]],
 ];
-const CHOICES = { onlineMapStyle: ['random', 'classic'], couchMapStyle: ['classic', 'random'], jetpackDirection: ['planet', 'screen'] };
+const CHOICES = { onlineMapStyle: ['circular', 'rectangle', 'classic'], couchMapStyle: ['classic', 'circular', 'rectangle'], jetpackDirection: ['planet', 'screen'] };
 const SKIP_TABLE_KEYS = new Set(['name', 'menu', 'sprite', 'label', 'sound', 'buildUnit', 'bullet', 'targets', 'type']);
 
 let ov = loadOverrides();

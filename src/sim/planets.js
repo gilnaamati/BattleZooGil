@@ -1,7 +1,8 @@
 // @ts-check
 // Map generation.
 // 'classic' (2 players): port of create_planets.gml — 8 random planets on the right half, mirrored left.
-// 'random' (any number of players): every player gets a rectangular area of random size. The areas are
+// 'circular' (default online): see createCircularMap below.
+// 'rectangle' (any number of players): every player gets a rectangular area of random size. The areas are
 // arranged in rows to form one rectangular map with rounded corners. Each area gets the same number of
 // building spots, split over a random number of randomly placed planets, so maps are fair but never
 // symmetrical. A player joining mid-game adds one more area as a strip along the right or bottom edge.
@@ -30,6 +31,7 @@ export class Planet {
     this.vx = 0; this.vy = 0;
     this.rotSpeed = (rng.random(2) - 1) * g.planetRotationMax;
     this.dx = 0; this.dy = 0; this.dAngle = 0; // movement during the last frame (pilots ride along)
+    this.territory = 0; // circular maps: player number whose starting territory this planet is in (0 = common)
   }
 }
 
@@ -59,11 +61,12 @@ export function roundedRectSdf(x, y, W, H, R) {
 
 /**
  * @param {Rng} rng @param {()=>number} nextId @param {number} players @param {Config} cfg
- * @param {'classic'|'random'} style
+ * @param {'classic'|'circular'|'rectangle'|'random'} style  ('random' = old name of 'rectangle')
  */
 export function createMap(rng, nextId, players, cfg, style) {
   if (style === 'classic' && players <= 2) return createClassicMap(rng, nextId, cfg);
-  return createRandomMap(rng, nextId, players, cfg);
+  if (style === 'rectangle' || style === 'random') return createRandomMap(rng, nextId, players, cfg);
+  return createCircularMap(rng, nextId, players, cfg);
 }
 
 function createClassicMap(rng, nextId, cfg) {
@@ -147,7 +150,7 @@ function createRandomMap(rng, nextId, players, cfg) {
   // shuffle which player gets which area so team 1 isn't always top-left
   for (let i = areas.length - 1; i > 0; i--) { const j = Math.floor(rng.random(i + 1)); [areas[i], areas[j]] = [areas[j], areas[i]]; }
   const H = y;
-  const map = { style: 'random', planets: /** @type {Planet[]} */ ([]), W, H, cornerR: g.mapCornerRadius, areas, spawns: [], winNumber: 0 };
+  const map = { style: 'rectangle', planets: /** @type {Planet[]} */ ([]), W, H, cornerR: g.mapCornerRadius, areas, spawns: [], winNumber: 0 };
   for (const a of areas) map.spawns.push(populateArea(rng, nextId, cfg, map, a));
   map.winNumber = Math.max(1, Math.ceil(map.planets.length * g.winShareRandom));
   return map;
@@ -207,6 +210,7 @@ export function populateArea(rng, nextId, cfg, map, a) {
  * to the preferred aspect) and fill it with that player's planets. Existing coordinates don't change.
  */
 export function expandMap(rng, nextId, cfg, map) {
+  if (map.style === 'circular') return expandCircularMap(rng, nextId, cfg, map);
   const g = cfg.game;
   let a;
   if (map.W / map.H > g.mapAspect) {
@@ -223,5 +227,203 @@ export function expandMap(rng, nextId, cfg, map) {
   if (!map.cornerR) map.cornerR = g.mapCornerRadius;
   const spawn = populateArea(rng, nextId, cfg, map, a);
   map.winNumber = Math.max(1, Math.ceil(map.planets.length * (map.style === 'classic' ? g.winNumber / (g.planetsPerSide * 2) : g.winShareRandom)));
-  return spawn;
+  return { spawn, dx: 0, dy: 0 };
+}
+
+// ======================================================================================================
+// Circular map
+//  1. every player's starting territory is a circle; all have the same radius (random between min and max,
+//     plus a per-player amount so more players get smaller circles)
+//  2. the territories are centred, equally spaced, on the edge of a common circle whose radius grows with
+//     the player count and is never smaller than needed for the territories not to overlap
+//  3. each territory gets the player's building spots over a random number of planets; the common middle
+//     (and the gaps between territories) gets a few neutral planets
+//  4. every planet is shifted a random distance in a random direction, then spacing is made legal again
+//  5. the round map encloses the farthest planet plus a margin; each player starts on the planet of their
+//     territory that is farthest from the centre
+// ======================================================================================================
+
+const sizeOfSpots = (n, g) => sizeFor(n, g);
+
+/** uniform random point in a disc */
+function inDisc(rng, cx, cy, r) {
+  const a = rng.random(Math.PI * 2), d = Math.sqrt(rng.random(1)) * Math.max(0, r);
+  return { x: cx + Math.cos(a) * d, y: cy + Math.sin(a) * d };
+}
+
+/** is a planet of `size` at (x,y) far enough from all `others`? */
+function spaced(x, y, size, others, gap) {
+  for (const p of others) if (pdist(x, y, p.x, p.y) - size / 2 - p.size / 2 < gap) return false;
+  return true;
+}
+
+/** split `total` spots over `k` planets (each within the per-planet min/max where possible) */
+function splitInto(rng, total, k, g) {
+  const lo = Math.max(1, g.spotsPerPlanetMin), hi = Math.max(lo, g.spotsPerPlanetMax);
+  k = Math.max(1, Math.min(k, Math.floor(total / Math.min(lo, Math.max(1, Math.floor(total / k))))));
+  const spots = new Array(k).fill(Math.min(lo, Math.floor(total / k)));
+  let left = total - spots.reduce((a, b) => a + b, 0), guard = 10000;
+  while (left > 0 && guard-- > 0) { const i = Math.floor(rng.random(k)); if (spots[i] < hi || guard < 100) { spots[i]++; left--; } }
+  return spots.sort((a, b) => b - a);
+}
+
+/**
+ * Place planets of the given spot counts at random legal positions.
+ * @param {(rng:Rng)=>{x:number,y:number}} pick candidate position
+ * @param {(x:number,y:number,size:number)=>boolean} allowed extra rule (e.g. "not inside a territory")
+ */
+function placePlanets(rng, nextId, g, map, spotsList, pick, allowed, owner) {
+  const placed = [];
+  for (const n of spotsList) {
+    const size = sizeOfSpots(n, g);
+    let pos = null;
+    for (let attempt = 0; attempt < 2000 && !pos; attempt++) {
+      const relax = attempt < 1200 ? 1 : 0.5;
+      const c = pick(rng);
+      if (allowed(c.x, c.y, size) && spaced(c.x, c.y, size, map.planets, g.planetsMinSpace * relax)) pos = c;
+    }
+    if (!pos) pos = pick(rng); // crowded: place anyway, the spacing pass below sorts it out
+    const p = new Planet(nextId(), pos.x, pos.y, size, n, rng, g);
+    p.territory = owner;
+    map.planets.push(p);
+    placed.push(p);
+  }
+  return placed;
+}
+
+/** push overlapping planets apart until every gap is at least the minimum (only `movable` ones move) */
+function relaxSpacing(planets, movable, gap, iterations = 80) {
+  const canMove = new Set(movable);
+  for (let it = 0; it < iterations; it++) {
+    let moved = false;
+    for (let i = 0; i < planets.length; i++) {
+      for (let j = i + 1; j < planets.length; j++) {
+        const a = planets[i], b = planets[j];
+        const ma = canMove.has(a), mb = canMove.has(b);
+        if (!ma && !mb) continue;
+        let dx = a.x - b.x, dy = a.y - b.y, d = Math.hypot(dx, dy);
+        if (d < 1e-6) { dx = 1; dy = 0; d = 1; }
+        const need = a.size / 2 + b.size / 2 + gap - d;
+        if (need <= 0) continue;
+        const ux = dx / d, uy = dy / d;
+        const sa = ma && mb ? 0.5 : ma ? 1 : 0, sb = ma && mb ? 0.5 : mb ? 1 : 0;
+        a.x += ux * need * sa; a.y += uy * need * sa;
+        b.x -= ux * need * sb; b.y -= uy * need * sb;
+        moved = true;
+      }
+    }
+    if (!moved) break;
+  }
+}
+
+function jitter(rng, planets, g) {
+  for (const p of planets) {
+    const d = randRange(rng, g.planetJitterMin, g.planetJitterMax), a = rng.random(Math.PI * 2);
+    p.x += Math.cos(a) * d; p.y += Math.sin(a) * d;
+  }
+}
+
+/** territory radius for n players */
+function territoryRadius(rng, g, n) {
+  return Math.max(g.playerCircleRadiusFloor, randRange(rng, g.playerCircleRadiusMin, g.playerCircleRadiusMax) + g.playerCircleRadiusPerPlayer * n);
+}
+
+/** the planet of a territory farthest from the map centre -> spawn point just outside it */
+function spawnOnFarthest(planets, cx, cy) {
+  let best = planets[0], bd = -1;
+  for (const p of planets) { const d = pdist(p.x, p.y, cx, cy) + p.size / 2; if (d > bd) { bd = d; best = p; } }
+  if (!best) return { x: cx, y: cy };
+  const a = Math.atan2(best.y - cy, best.x - cx);
+  return { x: best.x + Math.cos(a) * (best.size / 2 + 120), y: best.y + Math.sin(a) * (best.size / 2 + 120), planet: best };
+}
+
+/** enclose all planets in a circle (map W = H = 2 R, corners rounded to a circle) and move the centre to (R, R) */
+function encloseCircle(map, g) {
+  let far = 0;
+  for (const p of map.planets) far = Math.max(far, pdist(p.x, p.y, map.cx, map.cy) + p.size / 2);
+  const R = Math.ceil(far + g.mapEdgeMargin);
+  const dx = R - map.cx, dy = R - map.cy;
+  for (const p of map.planets) { p.x += dx; p.y += dy; }
+  for (const t of map.territories) { t.x += dx; t.y += dy; }
+  map.cx = R; map.cy = R;
+  map.W = 2 * R; map.H = 2 * R; map.cornerR = R;
+  return { dx, dy };
+}
+
+function createCircularMap(rng, nextId, n, cfg) {
+  const g = cfg.game;
+  const r = territoryRadius(rng, g, n);
+  // smallest common radius at which n territories of radius r sit equally spaced without touching
+  const needed = n > 1 ? (r + g.playerCircleGap / 2) / Math.sin(Math.PI / n) : 0;
+  const Rc = n > 1 ? Math.max(needed, randRange(rng, g.commonRadiusMin, g.commonRadiusMax) + g.commonRadiusPerPlayer * n) : 0;
+  const map = { style: 'circular', planets: /** @type {Planet[]} */ ([]), W: 0, H: 0, cornerR: 0, cx: 0, cy: 0,
+    r, Rc, territories: /** @type {{x:number,y:number,r:number,angle:number}[]} */ ([]), areas: [], spawns: [], winNumber: 0 };
+  const a0 = rng.random(360);
+  for (let k = 0; k < n; k++) {
+    const ang = a0 + (k * 360) / n;
+    map.territories.push({ x: Math.cos(ang * Math.PI / 180) * Rc, y: -Math.sin(ang * Math.PI / 180) * Rc, r, angle: ang });
+  }
+  const insideTerritory = (x, y, extra) => map.territories.some((t) => pdist(x, y, t.x, t.y) < t.r + extra);
+
+  // players' planets, each inside its own territory
+  const perPlayer = map.territories.map((t, k) => placePlanets(rng, nextId, g, map, splitSpots(rng, g),
+    (R) => inDisc(R, t.x, t.y, t.r), (x, y, s) => pdist(x, y, t.x, t.y) + s / 2 <= t.r, k + 1));
+
+  // neutral planets in the common middle and the gaps between territories
+  const ppn = g.commonPlanetsPerPlayer * n;
+  const kCommon = randInt(rng, Math.round(g.commonPlanetsMin + ppn), Math.round(Math.max(g.commonPlanetsMin, g.commonPlanetsMax) + ppn));
+  const commonSpots = Math.round(g.commonSpotsBase + g.commonSpotsPerPlayer * n);
+  if (kCommon > 0 && commonSpots > 0) {
+    placePlanets(rng, nextId, g, map, splitInto(rng, commonSpots, kCommon, g),
+      (R) => inDisc(R, 0, 0, Rc + r * 0.4), (x, y, s) => !insideTerritory(x, y, s / 2), 0);
+  }
+
+  // organic look: shift everything randomly, then make spacing legal again
+  jitter(rng, map.planets, g);
+  relaxSpacing(map.planets, map.planets, g.planetsMinSpace);
+
+  encloseCircle(map, g);
+  map.spawns = perPlayer.map((ps) => spawnOnFarthest(ps, map.cx, map.cy));
+  map.winNumber = Math.max(1, Math.ceil(map.planets.length * g.winShareRandom));
+  return map;
+}
+
+/**
+ * A player joins a running circular game: a new territory (same radius as the others) is added just outside
+ * the current planets, in the widest angular gap; the map circle grows. Returns the shift applied to all
+ * coordinates (the map centre moves so the map stays at 0..W).
+ */
+function expandCircularMap(rng, nextId, cfg, map) {
+  const g = cfg.game;
+  const cx = map.cx, cy = map.cy;
+  // widest gap between existing territories (by angle around the centre)
+  const angs = map.territories.map((t) => ((Math.atan2(-(t.y - cy), t.x - cx) * 180) / Math.PI + 360) % 360).sort((a, b) => a - b);
+  let ang = rng.random(360);
+  if (angs.length) {
+    let best = -1;
+    for (let i = 0; i < angs.length; i++) {
+      const a = angs[i], b = i + 1 < angs.length ? angs[i + 1] : angs[0] + 360;
+      if (b - a > best) { best = b - a; ang = (a + (b - a) / 2) % 360; }
+    }
+  }
+  const outer = map.W / 2 - g.mapEdgeMargin; // current farthest planet edge
+  const dist = Math.max(map.Rc, outer + map.r * 0.6);
+  const t = { x: cx + Math.cos(ang * Math.PI / 180) * dist, y: cy - Math.sin(ang * Math.PI / 180) * dist, r: map.r, angle: ang };
+  map.territories.push(t);
+  const before = map.planets.length;
+  const mine = placePlanets(rng, nextId, g, map, splitSpots(rng, g), (R) => inDisc(R, t.x, t.y, t.r),
+    (x, y, s) => pdist(x, y, t.x, t.y) + s / 2 <= t.r, map.territories.length);
+  jitter(rng, mine, g);
+  relaxSpacing(map.planets, map.planets.slice(before), g.planetsMinSpace);
+  // grow the enclosing circle (keeping the same centre), then shift so the centre is at (R, R) again
+  let far = 0;
+  for (const p of map.planets) far = Math.max(far, pdist(p.x, p.y, cx, cy) + p.size / 2);
+  const R = Math.max(map.W / 2, Math.ceil(far + g.mapEdgeMargin));
+  const dx = R - cx, dy = R - cy;
+  for (const p of map.planets) { p.x += dx; p.y += dy; }
+  for (const tt of map.territories) { tt.x += dx; tt.y += dy; }
+  map.cx = R; map.cy = R; map.W = 2 * R; map.H = 2 * R; map.cornerR = R;
+  const spawn = spawnOnFarthest(mine, map.cx, map.cy);
+  map.winNumber = Math.max(1, Math.ceil(map.planets.length * g.winShareRandom));
+  return { spawn, dx, dy };
 }

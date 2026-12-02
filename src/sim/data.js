@@ -13,8 +13,26 @@ export const GAME = {
   buildingPDev: 6,
   winNumber: 11,
   // ---- random map (built from one rectangular area per player)
-  couchMapStyle: 'classic', // 'classic' | 'random'
-  onlineMapStyle: 'random', // 'classic' (2 players only) | 'random'
+  couchMapStyle: 'classic', // 'classic' | 'circular' | 'rectangle'
+  onlineMapStyle: 'circular', // 'circular' | 'rectangle' | 'classic' (2 players only)
+  // ---- circular map: a circle of territory per player, arranged on the edge of a common circle
+  // (value = base + perPlayer × number of players, where a parameter has a per-player part)
+  playerCircleRadiusMin: 1150, // radius of each player's starting territory (the same for all players)
+  playerCircleRadiusMax: 1400,
+  playerCircleRadiusPerPlayer: -40, // more players -> smaller territories
+  playerCircleRadiusFloor: 700,
+  playerCircleGap: 250, // min gap between neighbouring player territories
+  commonRadiusMin: 500, // radius of the common circle the territories sit on (grows with players)
+  commonRadiusMax: 900,
+  commonRadiusPerPlayer: 220,
+  commonPlanetsMin: 1, // neutral planets in the common area
+  commonPlanetsMax: 3,
+  commonPlanetsPerPlayer: 0.75,
+  commonSpotsBase: 20, // building spots in the common area
+  commonSpotsPerPlayer: 8,
+  planetJitterMin: 250, // every planet is then moved a random distance in a random direction (organic look)
+  planetJitterMax: 900,
+  mapEdgeMargin: 1000, // the round map encloses the farthest planet plus this margin
   spotsPerPlayer: 104, // building spots created for every player (the original had 104 per side)
   planetsPerPlayerMin: 6,
   planetsPerPlayerMax: 10,
