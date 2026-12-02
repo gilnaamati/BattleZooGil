@@ -1,6 +1,6 @@
 // Scenario checks for core mechanics. Usage: node tests/sim_scenarios.mjs
 import { World } from '../src/sim/world.js';
-import { BUILDINGS } from '../src/sim/data.js';
+import { BUILDINGS, makeConfig } from '../src/sim/data.js';
 import { Structure } from '../src/sim/structure.js';
 const mk = (o = {}) => ({ up: false, down: false, left: false, right: false, jump: false, shoot: false, sx: 0, sy: 0, ...o });
 let fails = 0;
@@ -108,6 +108,38 @@ for (let i = 0; i < 300; i++) w.step([mk(), mk()]);
   ok(pp.res >= 50 && !pp.jetpack, 'with energy back, still holding jump does not restart the jetpack');
   ww.step([mk(), mk()]); ww.step([mk({ jump: true }), mk()]);
   ok(pp.res < 50 && pp.jetpack, 'a fresh press restarts it');
+}
+
+// 9b. jetpack direction is fixed when it starts ('feet'): away from the planet you were falling to
+{
+  const ww = new World({ seed: 33 });
+  const pp = ww.pilots[0];
+  const pl = ww.planets[0];
+  pp.x = pl.x + pl.size / 2 + 250; pp.y = pl.y; pp.res = 100; pp.state = 'in_space'; // to the right of planet 0
+  ww.step([mk({ jump: true }), mk()]);
+  const d0 = pp.jetpackDir;
+  pp.x = pl.x; pp.y = pl.y - pl.size / 2 - 250; // teleport above it: 'feet' keeps the first direction
+  for (let f = 0; f < 5; f++) ww.step([mk({ jump: true }), mk()]);
+  const kept = pp.jetpackDir;
+  ww.step([mk(), mk()]); ww.step([mk({ jump: true }), mk()]); // release and press again: new direction from the feet
+  ok(Math.abs(d0) < 20 || Math.abs(d0 - 360) < 20, `jetpack pushes away from the planet below the feet (${Math.round(d0)}°)`);
+  ok(kept === d0 && Math.abs(pp.jetpackDir - 90) < 20, `direction stays ${Math.round(kept)}° while held, a fresh press pushes against the new feet (${Math.round(pp.jetpackDir)}°)`);
+}
+
+// 9c. time limit: most planets wins when time runs out; a tie plays on (overtime)
+{
+  const cfg = makeConfig({ game: { winByShare: false, winByTime: true, timeLimitMinutes: 0.05 } }); // 3 s
+  const ww = new World({ seed: 34, cfg });
+  ww.structures.push(new Structure(ww.nextId(), BUILDINGS[0], 1, ww.planets[0], 0, ww.planets[0].x, ww.planets[0].y, ww.cfg.game));
+  ww.structures.push(new Structure(ww.nextId(), BUILDINGS[0], 2, ww.planets[1], 0, ww.planets[1].x, ww.planets[1].y, ww.cfg.game));
+  let f = 0;
+  for (; f < 400 && !ww.winner; f++) ww.step([mk(), mk()]);
+  const tie = !ww.winner && ww.overtime;
+  ww.structures.push(new Structure(ww.nextId(), BUILDINGS[0], 2, ww.planets[2], 0, ww.planets[2].x, ww.planets[2].y, ww.cfg.game));
+  for (f = 0; f < 10 && !ww.winner; f++) ww.step([mk(), mk()]);
+  ok(tie && ww.winner === 2 && ww.winReason === 'time', `time limit: a 1–1 tie goes to overtime, then the leader (team 2) wins`);
+  const cfg2 = makeConfig({ game: { winByShare: true, winByTime: false } });
+  ok(new World({ seed: 35, cfg: cfg2 }).timeLeft === -1, 'no clock when the time limit is off');
 }
 
 // 10. planets: turn slowly, factories push them, they keep apart and stay inside the map

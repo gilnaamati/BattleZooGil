@@ -215,7 +215,7 @@ class Room {
     }
     if (w.winner) {
       this.state = 'ended';
-      this.broadcast({ t: 'end', winner: w.winner, stats: w.stats, frame: w.frame });
+      this.broadcast({ t: 'end', winner: w.winner, reason: w.winReason, stats: w.stats, frame: w.frame });
       log(`room ${this.code}: team ${w.winner} won after ${Math.round(w.frame / 60)}s`);
       // back to the lobby so the same group can play again
       this.state = 'lobby';

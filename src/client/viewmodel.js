@@ -15,7 +15,7 @@ import { COUCH_MENU_ORDER } from '../sim/data.js';
  * @typedef {{def:any,team:number,x:number,y:number,direction:number,wiggle:number}} VProjectile
  * @typedef {{W:number,H:number,players:number,winNumber:number,planets:VPlanet[],pilots:VPilot[],ships:VShip[],
  *   structures:VStructure[],projectiles:VProjectile[],minimap:{x:number,y:number,team:number}[],
- *   countdown:{team:number,count:number}|null, names?:Record<number,string>, cfg:import('../sim/data.js').Config,
+ *   countdown:{team:number,count:number}|null, timeLeft:number, names?:Record<number,string>, cfg:import('../sim/data.js').Config,
  *   menuOrder:number[], cornerR:number}} ViewModel
  */
 
@@ -39,5 +39,6 @@ export function fromWorld(w) {
     projectiles: w.projectiles,
     minimap: w.ships,
     countdown: w.countdown ? { team: w.countdown.team, count: w.countdown.count } : null,
+    timeLeft: w.timeLeft < 0 ? -1 : Math.ceil(w.timeLeft / 60),
   };
 }

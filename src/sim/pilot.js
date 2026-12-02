@@ -43,6 +43,8 @@ export class Pilot {
     this.jumpTimer = 0; // frames of jump push left (every jump is the same)
     this.jetpackArmed = false; // set by a fresh jump press in the air; cleared on release or when energy runs out
     this.jetpack = false; // firing this frame (for drawing)
+    /** @type {number|null} push direction fixed when the jetpack started ('feet' mode) */
+    this.jetpackLock = null;
     /** @type {Ship|null} null = not on a ship (legacy: my_ship = self) */
     this.ship = null;
     this.selected = 1; // building menu 1..6
@@ -187,19 +189,25 @@ export class Pilot {
     // jetpack: hold jump in the air after a fresh press; burns reserve energy; when the energy runs out
     // it stays off until jump is released and pressed again
     this.jetpack = false;
-    if (!c.jump || this.ship) this.jetpackArmed = false;
+    if (!c.jump || this.ship) { this.jetpackArmed = false; this.jetpackLock = null; }
     if (this.jetpackArmed && this.state !== 'on_planet') {
       if (this.res <= 0) {
         this.jetpackArmed = false;
+        this.jetpackLock = null;
       } else {
+        // 'feet': push away from the feet (= away from the planet you are falling to) as they were when
+        // the jetpack started, and keep that direction until jump is released
         let dir = 90; // screen up
         if (this.g.jetpackDirection !== 'screen' && nearest) dir = pdir(nearest.x, nearest.y, this.x, this.y);
+        if (this.g.jetpackDirection === 'feet') { if (this.jetpackLock == null) this.jetpackLock = dir; else dir = this.jetpackLock; }
         this.xVec += ldx(this.g.jetpackForce, dir);
         this.yVec += ldy(this.g.jetpackForce, dir);
         this.res = Math.max(0, this.res - this.g.jetpackCost);
         this.jetpack = true;
         this.jetpackDir = dir;
       }
+    } else if (this.state === 'on_planet') {
+      this.jetpackLock = null;
     }
 
     // grab a nearby ship: in space, Up held, jump not held

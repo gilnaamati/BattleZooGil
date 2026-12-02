@@ -69,6 +69,13 @@ Region: one EU server is fine to start.
 - **Per-match parameters**: the host's overrides travel with `start`; the server builds the match config with
   `makeConfig` (unknown keys ignored) and sends the full config to every client in `init.cfg`.
 
+## v3 (2 Dec 2026)
+- **Win conditions**: share (65 % for 10 s) and/or time limit (10 min, most planets wins, ties go to overtime). Set on the
+  title screen or by the host in the lobby; stored with the other parameter overrides and sent with `start`.
+  Snapshots carry `tl` (seconds left, -1 = no limit); `end` carries `reason` ('share' | 'time').
+- **Jetpack** direction is fixed when it starts: away from the feet (the planet the pilot is falling to).
+- Energy bars: top of the building menu = 200 energy (`energyBarTop`).
+
 ## Not yet (next steps)
 - **Client-side prediction** for your own pilot/ship (currently input → screen ≈ RTT + 117 ms). Biggest
   feel improvement for players far from the server.

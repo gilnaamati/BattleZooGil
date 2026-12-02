@@ -297,6 +297,17 @@ export function text(ctx, str, x, y, size, color, align = 'left', baseline = 'to
   ctx.fillText(str, x, y);
 }
 
+/** is the planet-share win condition on? (both off counts as share on, like the sim) */
+const shareWins = (vm) => vm.cfg.game.winByShare || !vm.cfg.game.winByTime;
+
+/** match clock: "9:42" counting down, red in the last minute, "OVERTIME" when time is up on a tie */
+function clockText(vm) {
+  if (vm.timeLeft == null || vm.timeLeft < 0) return null;
+  if (vm.timeLeft === 0) return { text: 'OVERTIME', color: '#ffd21e' };
+  const m = Math.floor(vm.timeLeft / 60), s = vm.timeLeft % 60;
+  return { text: `${m}:${String(s).padStart(2, '0')}`, color: vm.timeLeft <= 60 ? '#ff6b6b' : '#ddd' };
+}
+
 // ---------- couch: original dashboard ----------
 const HUD = {
   1: { energy: 276, alignE: 'left', maxR: 449, alignM: 'right', sel: 151, flip: 1, prod: 376, info: 480 },
@@ -329,7 +340,9 @@ function drawDashboard(ctx, vm) {
     drawMessage(ctx, p.team, h.info, 690);
     if (p.ship) text(ctx, `${p.ship.name.replace('_', ' ').toUpperCase()}  HP ${Math.ceil(p.ship.hp)}`, h.info, 740, 18, colorOf(p.team), 'center', 'middle');
   }
-  text(ctx, `/ ${vm.winNumber}`, 960, 34, 13, '#aaa', 'center');
+  if (shareWins(vm)) text(ctx, `/ ${vm.winNumber}`, 960, 34, 13, '#aaa', 'center');
+  const clk = clockText(vm);
+  if (clk) text(ctx, clk.text, 960, shareWins(vm) ? 52 : 36, 18, clk.color, 'center');
   drawMinimap(ctx, vm, { x: 690, y: 818, w: 540, h: 180 }, null);
   if (vm.countdown) {
     const c = colorOf(vm.countdown.team);
@@ -506,7 +519,9 @@ export function renderOnline(ctx, vm, me, extra = {}) {
   // scoreboard (top-left)
   const rows = [...vm.pilots].sort((a, b) => b.planets - a.planets);
   panel(ctx, 16, 16, 330, 54 + rows.length * 30);
-  text(ctx, `Hold ${vm.winNumber} of ${vm.planets.length} planets`, 30, 28, 18, '#bbb');
+  text(ctx, shareWins(vm) ? `Hold ${vm.winNumber} of ${vm.planets.length} planets` : `${vm.planets.length} planets · most wins`, 30, 28, 18, '#bbb');
+  const clk = clockText(vm);
+  if (clk) text(ctx, clk.text, 332, 28, 18, clk.color, 'right');
   rows.forEach((p, i) => {
     const y = 58 + i * 30;
     ctx.fillStyle = colorOf(p.team);
@@ -529,9 +544,8 @@ export function renderOnline(ctx, vm, me, extra = {}) {
   const order = vm.menuOrder;
   const menuTop = base - 6 * (rowH + 4) + 4;
 
-  // bar scale: the top of the most expensive building's box = its build cost + upkeep
-  const topDef = vm.cfg.buildings[order[0] - 1];
-  const pxPerEnergy = (base - menuTop) / (topDef.cost + Math.abs(topDef.supply));
+  // bar scale: the top of the building menu = energyBarTop (default 200)
+  const pxPerEnergy = (base - menuTop) / Math.max(1, vm.cfg.game.energyBarTop);
   const production = Math.max(0, mine.resSupply + 1);
   const consumption = Math.max(0, production - mine.resRate);
   const barUp = (x, w, v, c) => {

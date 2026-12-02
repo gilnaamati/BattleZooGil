@@ -166,7 +166,7 @@ export class NetClient {
     this.offset = Number.isNaN(this.offset) ? sample : this.offset + (sample - this.offset) * 0.05;
     if (sample > this.offset) this.offset += (sample - this.offset) * 0.3; // snapshots arriving "early" pull the clock forward faster
     const byId = (arr) => { const o = new Map(); for (const e of arr) o.set(e[0], e); return o; };
-    this.snaps.push({ f: m.f, pl: m.pl, sh: byId(m.sh), st: m.st, pr: byId(m.pr), mm: m.mm, pp: m.pp || [], cd: m.cd, ck: m.ck || [] });
+    this.snaps.push({ f: m.f, pl: m.pl, sh: byId(m.sh), st: m.st, pr: byId(m.pr), mm: m.mm, pp: m.pp || [], cd: m.cd, ck: m.ck || [], tl: m.tl ?? -1 });
     while (this.snaps.length > 30) this.snaps.shift();
     for (const e of m.ev) this.pendingEvents.push({ f: m.f, e });
   }
@@ -244,6 +244,7 @@ export class NetClient {
         planets: this.planetsStatic, pilots, ships, structures, projectiles,
         minimap: b.mm.map((m) => ({ x: m[0] * 20, y: m[1] * 20, team: m[2] })),
         countdown: b.cd ? { team: b.cd[0], count: b.cd[1] } : null,
+        timeLeft: b.tl ?? -1,
       },
     };
   }

@@ -9,7 +9,7 @@ import { renderCouch, renderOnline, addEffects, addMessages, stepEffects, clearE
 import { fromWorld } from './viewmodel.js';
 import { unlockAudio, play, toggleMute } from './audio.js';
 import { NetClient, defaultServerUrl, normalizeServer } from './net.js';
-import { loadOverrides, countChanged, currentConfig } from './params.js';
+import { loadOverrides, saveOverrides, countChanged, currentConfig } from './params.js';
 
 const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('game'));
 const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
@@ -25,7 +25,7 @@ function fit() {
 addEventListener('resize', fit);
 fit();
 
-/** @type {'loading'|'title'|'couch'|'pause'|'win'|'online'|'onlineGame'} */
+/** @type {'loading'|'title'|'couch'|'pause'|'win'|'online'|'onlineGame'|'winset'} */
 let scene = 'loading';
 /** @type {World|null} */
 let world = null;
@@ -114,7 +114,74 @@ $('btn-copy').onclick = async () => {
   setTimeout(() => { $('btn-copy').textContent = 'copy invite link'; }, 2000);
 };
 
+// ---------------- win conditions card (title screen and lobby) ----------------
+const WIN_KEYS = ['winByShare', 'winShareRandom', 'winCountdownSeconds', 'winByTime', 'timeLimitMinutes'];
+let winFrom = ''; // '' = closed, 'title' | 'online' = where Done goes back to
+
+/** the win settings in effect (defaults + this browser's parameter overrides) */
+function winSettings() {
+  const g = currentConfig().game;
+  return { share: g.winByShare || !g.winByTime, pct: g.winShareRandom, cd: g.winCountdownSeconds, time: g.winByTime, min: g.timeLimitMinutes, classic: g.winNumber };
+}
+function winSummary() {
+  const w = winSettings();
+  const a = w.share ? `hold ${Math.round(w.pct * 100)} % for ${w.cd} s` : '';
+  const b = w.time ? `most planets after ${w.min} min` : '';
+  return a && b ? `${a} or ${b}` : a || b;
+}
+function openWin(from) {
+  winFrom = from;
+  if (from === 'title') scene = 'winset';
+  $('online').classList.add('show');
+  const w = winSettings();
+  /** @type {any} */ ($('win-share')).checked = w.share;
+  /** @type {any} */ ($('win-time')).checked = w.time;
+  /** @type {any} */ ($('win-pct')).value = String(Math.round(w.pct * 1000) / 10);
+  /** @type {any} */ ($('win-cd')).value = String(w.cd);
+  /** @type {any} */ ($('win-min')).value = String(w.min);
+  $('win-classic').textContent = String(w.classic);
+  refreshWinRows();
+  refreshOnlineUi();
+}
+function refreshWinRows() {
+  const share = /** @type {any} */ ($('win-share')).checked, time = /** @type {any} */ ($('win-time')).checked;
+  $('win-share-row').classList.toggle('off', !share);
+  $('win-time-row').classList.toggle('off', !time);
+}
+/** write the card's values into the parameter overrides (values equal to the defaults are dropped) */
+function saveWin() {
+  const num = (id, def, min) => { const v = Number(/** @type {any} */ ($(id)).value); return Number.isFinite(v) && v >= min ? v : def; };
+  const vals = {
+    winByShare: /** @type {any} */ ($('win-share')).checked,
+    winByTime: /** @type {any} */ ($('win-time')).checked,
+    winShareRandom: Math.min(1, num('win-pct', GAME.winShareRandom * 100, 1) / 100),
+    winCountdownSeconds: Math.round(num('win-cd', GAME.winCountdownSeconds, 1)),
+    timeLimitMinutes: num('win-min', GAME.timeLimitMinutes, 0.5),
+  };
+  const ov = loadOverrides();
+  ov.game ||= {};
+  for (const k of WIN_KEYS) { if (vals[k] === GAME[k]) delete ov.game[k]; else ov.game[k] = vals[k]; }
+  saveOverrides(ov);
+}
+// at least one condition stays on: unticking the last one ticks the other
+$('win-share').addEventListener('change', () => { if (!/** @type {any} */ ($('win-share')).checked) /** @type {any} */ ($('win-time')).checked = true; refreshWinRows(); });
+$('win-time').addEventListener('change', () => { if (!/** @type {any} */ ($('win-time')).checked) /** @type {any} */ ($('win-share')).checked = true; refreshWinRows(); });
+$('btn-win-done').onclick = () => {
+  saveWin();
+  const from = winFrom;
+  winFrom = '';
+  if (from === 'title') { hideOnline(); scene = 'title'; clearPressed(); } else refreshOnlineUi();
+};
+$('btn-win-reset').onclick = () => {
+  const ov = loadOverrides();
+  for (const k of WIN_KEYS) if (ov.game) delete ov.game[k];
+  saveOverrides(ov);
+  openWin(winFrom);
+};
+
 function refreshOnlineUi() {
+  $('card-win').classList.toggle('hidden', !winFrom);
+  if (winFrom) { $('card-connect').classList.add('hidden'); $('card-lobby').classList.add('hidden'); return; }
   const inRoom = !!net.room;
   $('card-connect').classList.toggle('hidden', inRoom);
   $('card-lobby').classList.toggle('hidden', !inRoom);
@@ -140,6 +207,8 @@ function refreshOnlineUi() {
   });
   const isHost = r.host === net.id;
   $('ai-row').classList.toggle('hidden', !isHost || r.players.length >= 8);
+  $('win-note').innerHTML = isHost ? `Win: ${winSummary()} — <a href="#" id="win-link">change</a>` : '';
+  if (isHost) $('win-link').onclick = (e) => { e.preventDefault(); openWin('online'); };
   const nChanged = countChanged();
   $('params-note').innerHTML = isHost
     ? (nChanged ? `Starting with <b>${nChanged} custom parameter${nChanged === 1 ? '' : 's'}</b> — <a href="params.html" target="_blank">edit</a>` : `Default parameters — <a href="params.html" target="_blank">change parameters</a>`)
@@ -174,8 +243,9 @@ function update() {
     if (keyPressed('ArrowDown') || keyPressed('KeyS') || padPressedAny([13])) menuIndex = (menuIndex + 1) % nItems;
     if (keyPressed('Digit1')) { menuIndex = 0; unlockAudio(); newCouchGame(); }
     else if (keyPressed('Digit2')) { menuIndex = 1; showOnline(); }
-    else if (keyPressed('Digit3')) { location.href = 'params.html'; }
-    else if (confirm) { unlockAudio(); if (menuIndex === 0) newCouchGame(); else if (menuIndex === 1) showOnline(); else location.href = 'params.html'; }
+    else if (keyPressed('Digit3')) { menuIndex = 2; openWin('title'); }
+    else if (keyPressed('Digit4')) { location.href = 'params.html'; }
+    else if (confirm) { unlockAudio(); menuAction(menuIndex); }
   } else if (scene === 'couch' && world) {
     if (keyPressed('Escape') || keyPressed('KeyP') || padPressedAny([9])) scene = 'pause';
     else {
@@ -219,6 +289,7 @@ function update() {
       refreshOnlineUi();
     }
   } else {
+    if (scene === 'winset' && keyPressed('Escape')) $('btn-win-done').click();
     endTick();
   }
   latchPads();
@@ -236,9 +307,10 @@ function drawBackdrop() {
 }
 
 const menuItems = [
-  { label: 'COUCH  ·  2 players, one screen', y: 600 },
-  { label: 'ONLINE  ·  2–8 players, AI players', y: 670 },
-  { label: 'PARAMETERS', y: 740 },
+  { label: 'COUCH  ·  2 players, one screen', y: 580 },
+  { label: 'ONLINE  ·  2–8 players, AI players', y: 640 },
+  { label: 'WIN CONDITIONS', y: 700 },
+  { label: 'PARAMETERS', y: 760 },
 ];
 
 function drawTitle() {
@@ -247,17 +319,19 @@ function drawTitle() {
   drawSprite(ctx, 'spr_octo', 0, 640, 300, 2, 2, 10);
   drawSprite(ctx, 'spr_octo', 1, 1280, 300, -2, 2, -10);
   drawText(ctx, 'BATTLEZOO', 960, 120, 110, '#fff', 'center', 'middle');
-  drawText(ctx, 'conquer the planets — hold the majority for 10 seconds to win', 960, 520, 24, '#bbb', 'center', 'middle');
+  const winTitle = winSummary();
+  drawText(ctx, `conquer the planets — ${winTitle} to win`, 960, 510, 24, '#bbb', 'center', 'middle');
   menuItems.forEach((m, i) => {
     const sel = i === menuIndex;
-    if (sel) { ctx.fillStyle = 'rgba(80,110,255,0.25)'; ctx.fillRect(560, m.y - 32, 800, 64); }
-    drawText(ctx, (sel ? '▶ ' : '  ') + m.label, 960, m.y, 38, sel ? '#fff' : '#889', 'center', 'middle');
+    if (sel) { ctx.fillStyle = 'rgba(80,110,255,0.25)'; ctx.fillRect(260, m.y - 28, 1400, 56); }
+    const label = i === 2 ? `${m.label}  ·  ${winTitle}` : m.label;
+    drawText(ctx, (sel ? '▶ ' : '  ') + label, 960, m.y, i === 2 ? 30 : 36, sel ? '#fff' : '#889', 'center', 'middle');
   });
-  drawText(ctx, 'P1: WASD · Space jump · F build/shoot      P2: arrows · K jump · L build/shoot', 960, 820, 22, '#ccc', 'center', 'middle');
-  drawText(ctx, 'Online: arrows move/steer/choose · Z jump · X build/shoot', 960, 852, 22, '#ffd21e', 'center', 'middle');
-  drawText(ctx, 'Gamepad: stick move/steer · A jump · X build/shoot · d-pad menu · Y grab ship', 960, 884, 20, '#9cf', 'center', 'middle');
-  drawText(ctx, 'Build a power generator first · press jump again in the air and hold it for the jetpack (uses energy)', 960, 918, 20, '#9a9', 'center', 'middle');
-  drawText(ctx, 'Hold up/W in space to grab any ship — enemy ships get captured', 960, 948, 20, '#9a9', 'center', 'middle');
+  drawText(ctx, 'P1: WASD · Space jump · F build/shoot      P2: arrows · K jump · L build/shoot', 960, 842, 22, '#ccc', 'center', 'middle');
+  drawText(ctx, 'Online: arrows move/steer/choose · Z jump · X build/shoot', 960, 872, 22, '#ffd21e', 'center', 'middle');
+  drawText(ctx, 'Gamepad: stick move/steer · A jump · X build/shoot · d-pad menu · Y grab ship', 960, 902, 20, '#9cf', 'center', 'middle');
+  drawText(ctx, 'Build a power generator first · press jump again in the air and hold it for the jetpack (uses energy)', 960, 934, 20, '#9a9', 'center', 'middle');
+  drawText(ctx, 'Hold up/W in space to grab any ship — enemy ships get captured', 960, 962, 20, '#9a9', 'center', 'middle');
   const pads = gamepads().length;
   drawText(ctx, `${pads} gamepad${pads === 1 ? '' : 's'} connected · Esc pause · M mute`, 960, 1030, 16, '#777', 'center', 'middle');
 }
@@ -267,9 +341,13 @@ canvas.addEventListener('pointerdown', (e) => {
   if (scene !== 'title') return;
   const r = canvas.getBoundingClientRect();
   const y = ((e.clientY - r.top) / r.height) * H;
-  const i = menuItems.findIndex((m) => Math.abs(m.y - y) < 36);
-  if (i === 0) newCouchGame(); else if (i === 1) showOnline(); else if (i === 2) location.href = 'params.html';
+  const i = menuItems.findIndex((m) => Math.abs(m.y - y) < 30);
+  if (i >= 0) menuAction(i);
 });
+
+function menuAction(i) {
+  if (i === 0) newCouchGame(); else if (i === 1) showOnline(); else if (i === 2) openWin('title'); else location.href = 'params.html';
+}
 
 function drawPause() {
   ctx.fillStyle = 'rgba(0,0,0,0.6)';
@@ -279,11 +357,12 @@ function drawPause() {
 }
 
 /** @param {number} winner @param {Record<number, any>} stats @param {number} frame @param {Record<number,string>} [names] */
-function drawResults(winner, stats, frame, names = {}) {
+function drawResults(winner, stats, frame, names = {}, reason = '') {
   ctx.fillStyle = 'rgba(0,0,0,0.7)';
   ctx.fillRect(0, 0, W, H);
   const wn = names[winner] ? `${names[winner].toUpperCase()} WINS!` : `${TEAM_NAMES[winner].toUpperCase()} WINS!`;
   drawText(ctx, wn, 960, 260, 110, COLORS[winner], 'center', 'middle');
+  if (reason) drawText(ctx, reason === 'time' ? 'most planets when time ran out' : 'held the planets until the countdown ran out', 960, 340, 26, '#ccc', 'center', 'middle');
   const teams = Object.keys(stats).map(Number);
   const colW = Math.min(420, 1700 / teams.length);
   teams.forEach((team, i) => {
@@ -304,7 +383,7 @@ function draw() {
     drawText(ctx, `Loading… ${Math.round(loadProgress * 100)}%`, 960, 540, 40, '#fff', 'center', 'middle');
     return;
   }
-  if (scene === 'title') { drawTitle(); return; }
+  if (scene === 'title' || scene === 'winset') { drawTitle(); return; }
   if (scene === 'online') { drawBackdrop(); return; }
   if (scene === 'onlineGame') {
     const { vm, events } = net.view();
@@ -332,7 +411,7 @@ function draw() {
     if (net.end) {
       const names = {};
       for (const p of net.room?.players || []) if (p.team) names[p.team] = p.name;
-      drawResults(net.end.winner, net.end.stats, net.end.frame, names);
+      drawResults(net.end.winner, net.end.stats, net.end.frame, names, net.end.reason);
       drawText(ctx, 'ENTER for the lobby', 960, 800, 30, '#fff', 'center', 'middle');
     }
     return;
@@ -340,7 +419,7 @@ function draw() {
   if (world) renderCouch(ctx, fromWorld(world));
   if (scene === 'pause') drawPause();
   if (scene === 'win' && world) {
-    drawResults(world.winner, world.stats, world.frame);
+    drawResults(world.winner, world.stats, world.frame, {}, world.winReason);
     drawText(ctx, 'ENTER / START to play again · Esc for title', 960, 800, 30, '#fff', 'center', 'middle');
   }
   if (muted) drawText(ctx, 'MUTED', 1900, 20, 16, '#888', 'right', 'top');

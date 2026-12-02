@@ -48,6 +48,8 @@ export class World {
     this.countdown = null;
     /** @type {number} 0 = still playing */
     this.winner = 0;
+    /** @type {'share'|'time'|''} how the match was won */
+    this.winReason = '';
     /**
      * Production clocks: clocks[team][buildingName] = progress 0..1. All buildings of one type owned by a
      * team produce together when their clock fills (factories spawn a ship, towers fire).
@@ -371,7 +373,31 @@ export class World {
     }
   }
 
+  /** both win conditions off would never end a match: the planet share then stays on */
+  get winByShare() { return this.cfg.game.winByShare || !this.cfg.game.winByTime; }
+  get timeLimitFrames() { return this.cfg.game.winByTime ? Math.max(1, Math.round(this.cfg.game.timeLimitMinutes * 3600)) : 0; }
+  /** frames left on the match clock (0 = time is up / overtime), or -1 without a time limit */
+  get timeLeft() { const t = this.timeLimitFrames; return t ? Math.max(0, t - this.frame) : -1; }
+  /** time is up and the top planet count is shared: play on until it breaks */
+  get overtime() { return this.timeLeft === 0 && !this.winner; }
+
+  /** @param {number} team @param {'share'|'time'} reason */
+  declareWinner(team, reason) {
+    this.winner = team;
+    this.winReason = reason;
+    this.emit({ type: 'win', team, reason });
+  }
+
   updateCountdown() {
+    if (this.timeLeft === 0) {
+      // time limit: most planets wins; a tie plays on until someone leads
+      const sorted = [...this.pilots].sort((a, b) => b.planets - a.planets);
+      if (sorted.length && (sorted.length === 1 || sorted[0].planets > sorted[1].planets)) {
+        this.declareWinner(sorted[0].team, 'time');
+        return;
+      }
+    }
+    if (!this.winByShare) { this.countdown = null; return; }
     const win = this.winNumber;
     const leader = this.pilots.find((p) => p.planets >= win);
     if (!this.countdown) {
@@ -384,8 +410,7 @@ export class World {
       this.countdown.timer = 60;
       this.countdown.count--;
       if (this.countdown.count <= 0) {
-        this.winner = holder.team;
-        this.emit({ type: 'win', team: holder.team });
+        this.declareWinner(holder.team, 'share');
       }
     }
   }

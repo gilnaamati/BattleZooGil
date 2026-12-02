@@ -64,6 +64,11 @@ export const GAME = {
   planetDrag: 0.98,
   planetMaxSpeed: 0.2, // px per frame
   winCountdownSeconds: 10,
+  winByShare: true, // win by holding winShareRandom of the planets (classic map: winNumber) for winCountdownSeconds
+  winByTime: true, // when the time limit runs out, whoever holds the most planets wins (a tie plays on until it breaks)
+  timeLimitMinutes: 10,
+  // ---- HUD
+  energyBarTop: 200, // online HUD: energy at the top of the building menu (one scale for all energy bars)
   // ---- economy
   resStart: 100,
   resMaxStart: 100,
@@ -80,7 +85,7 @@ export const GAME = {
   ySlowDownAddition: 5,
   jetpackForce: 0.3, // acceleration per frame while the jetpack fires
   jetpackCost: 0.6, // reserve energy per frame (36 per second)
-  jetpackDirection: 'planet', // 'planet' = away from the nearest planet, 'screen' = up on screen
+  jetpackDirection: 'feet', // 'feet' = away from your feet when you press (fixed while held), 'planet' = always away from the nearest planet, 'screen' = up on screen
   shipPickupRadius: 80,
   drag: 0.99,
   // ---- ships

@@ -62,7 +62,11 @@ const SECTIONS = [
     ['planetMaxSpeed', 'Max speed (px/frame)', ''],
   ]],
   ['Rules & economy', [
-    ['maxPlayers', 'Max players', ''], ['winCountdownSeconds', 'Win countdown (seconds)', ''],
+    ['winByShare', 'Win by holding a share of the planets', 'Hold the share (Planets needed to win) for the win countdown. Also on the title screen and in the lobby: Win conditions'],
+    ['winCountdownSeconds', 'Win countdown (seconds)', ''],
+    ['winByTime', 'Win by time limit', 'When the time runs out, whoever holds the most planets wins; a tie plays on (overtime) until it breaks. If both win conditions are off, the share stays on'],
+    ['timeLimitMinutes', 'Time limit (minutes)', ''],
+    ['maxPlayers', 'Max players', ''],
     ['resStart', 'Starting energy', ''], ['resMaxStart', 'Starting max energy', ''], ['resMaxMax', 'Max energy cap', ''],
     ['resMaxRate', 'Max energy growth / second', ''], ['resRate', 'Base income / second', ''],
   ]],
@@ -73,7 +77,7 @@ const SECTIONS = [
     ['ySlowDownFactor', 'Jump push decay', ''], ['ySlowDownAddition', 'Jump push base', ''],
     ['jetpackForce', 'Jetpack push / frame', 'Press jump again in the air and hold it'],
     ['jetpackCost', 'Jetpack energy / frame', '× 60 = energy per second'],
-    ['jetpackDirection', 'Jetpack direction', '"planet" = away from the nearest planet, "screen" = straight up on screen'],
+    ['jetpackDirection', 'Jetpack direction', '"feet" = away from your feet (the planet you are falling to) at the moment you press, kept while you hold; "planet" = always away from the nearest planet; "screen" = straight up on screen'],
     ['shipPickupRadius', 'Grab-a-ship distance', ''], ['drag', 'Pilot drag', ''],
   ]],
   ['Ships (general)', [
@@ -82,12 +86,15 @@ const SECTIONS = [
     ['hitTestInterval', 'Hit test every (frames)', ''], ['structureRadius', 'Min distance between buildings', ''],
     ['pickupOrderRange', 'Pick-up call range', ''], ['followOrderRange', 'Escort range', ''],
   ]],
+  ['Online HUD', [
+    ['energyBarTop', 'Energy at the top of the building menu', 'Scale of the energy bars on the right: a bar reaching the top of the menu = this much energy'],
+  ]],
   ['AI players', [
     ['aiEasyReaction', 'Easy — frames between decisions', ''], ['aiMediumReaction', 'Medium — frames between decisions', ''],
     ['aiHardReaction', 'Hard — frames between decisions', ''],
   ]],
 ];
-const CHOICES = { onlineMapStyle: ['circular', 'rectangle', 'classic'], couchMapStyle: ['classic', 'circular', 'rectangle'], jetpackDirection: ['planet', 'screen'] };
+const CHOICES = { onlineMapStyle: ['circular', 'rectangle', 'classic'], couchMapStyle: ['classic', 'circular', 'rectangle'], jetpackDirection: ['feet', 'planet', 'screen'] };
 const SKIP_TABLE_KEYS = new Set(['name', 'menu', 'sprite', 'label', 'sound', 'buildUnit', 'bullet', 'targets', 'type']);
 
 let ov = loadOverrides();
