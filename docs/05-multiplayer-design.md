@@ -76,6 +76,11 @@ Region: one EU server is fine to start.
 - **Jetpack** direction is fixed when it starts: away from the feet (the planet the pilot is falling to).
 - Energy bars: top of the building menu = 200 energy (`energyBarTop`).
 
+- **Spectator view** (Tab, couch and online): free camera over the whole map — drag to move, wheel to zoom (11 %–200 %),
+  click/drag on the minimap to jump, WASD pans online. Your controls keep working. Online the client sends
+  `{t:'view', v:[x, y, halfW, halfH]}` (throttled, `null` = follow my pilot) and the server culls that player's snapshots
+  to the camera instead of the pilot.
+
 ## Not yet (next steps)
 - **Client-side prediction** for your own pilot/ship (currently input → screen ≈ RTT + 117 ms). Biggest
   feel improvement for players far from the server.

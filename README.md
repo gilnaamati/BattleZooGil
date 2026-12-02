@@ -28,6 +28,9 @@ shows what each key does right now. Esc / P / Start = pause (online: menu) · M 
 **Jetpack:** while in the air, press jump again and keep holding it — a steady push away from the nearest planet.
 It burns reserve energy fast; when the energy runs out it stops, and you have to let go and press again.
 
+**Spectator view:** press **Tab** in a match to look around the whole map — drag with the mouse to move, mouse wheel to
+zoom, click the minimap to jump; Tab again to go back.
+
 **Parameters:** the title screen's *Parameters* page lists every game value in foldable sections (map, planets,
 economy, jump/jetpack, AI, every building/ship/weapon). Changes are saved in your browser; couch games use them and
 an online host's values are sent to the server for that match.

@@ -62,11 +62,12 @@ export function encodeInit(w) {
  * @param {import('../sim/world.js').World} w
  * @param {number} team
  * @param {any[]} events events gathered since the previous snapshot
+ * @param {{x:number,y:number,hw:number,hh:number}|null} [view] spectator camera (centre + half size); default: own pilot
  */
-export function encodeSnapshot(w, team, events) {
+export function encodeSnapshot(w, team, events, view = null) {
   const me = w.pilots.find((p) => p.team === team);
-  const cx = me ? me.x : w.W / 2, cy = me ? me.y : w.H / 2;
-  const hw = 960 + VIEW_MARGIN, hh = 540 + VIEW_MARGIN;
+  const cx = view ? view.x : me ? me.x : w.W / 2, cy = view ? view.y : me ? me.y : w.H / 2;
+  const hw = (view ? view.hw : 960) + VIEW_MARGIN, hh = (view ? view.hh : 540) + VIEW_MARGIN;
   const near = (x, y) => Math.abs(x - cx) < hw && Math.abs(y - cy) < hh;
   return {
     t: 's',

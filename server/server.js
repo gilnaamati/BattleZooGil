@@ -48,7 +48,8 @@ const http = createServer(async (req, res) => {
 
 // ---------------- clients & rooms ----------------
 /** @typedef {{id:string, token:string, name:string, conn:any, room:Room|null, team:number,
- *   input:any, latch:any, events:any[], lastSeen:number, bot?:string, ai?:AIPlayer}} Client */
+ *   input:any, latch:any, events:any[], lastSeen:number, bot?:string, ai?:AIPlayer,
+ *   view?:{x:number,y:number,hw:number,hh:number}|null}} Client */
 const AI_LEVELS = ['easy', 'medium', 'hard'];
 const AI_NAMES = ['Ziggy', 'Moxie', 'Pip', 'Rufus', 'Nova', 'Biscuit', 'Juno', 'Taco'];
 /** @type {Map<string, Client>} by id */
@@ -161,7 +162,7 @@ class Room {
     const seated = this.members.filter((m) => m.conn || m.bot).slice(0, cfg.game.maxPlayers);
     this.members = seated;
     seated.forEach((m, i) => {
-      m.team = i + 1; m.input = EMPTY_INPUT; m.latch = {}; m.events = [];
+      m.team = i + 1; m.input = EMPTY_INPUT; m.latch = {}; m.events = []; m.view = null;
       if (m.bot) m.ai = new AIPlayer(m.team, /** @type {any} */ (m.bot), (Math.random() * 2 ** 31) | 0);
     });
     this.world = new World({ players: seated.length, seed: (Math.random() * 2 ** 32) >>> 0, cfg,
@@ -209,7 +210,7 @@ class Room {
       for (const m of this.members) {
         if (!m.conn) { m.events = []; continue; }
         if (m.conn.backlog > 256 * 1024) continue; // slow connection: skip a snapshot, keep events
-        m.conn.send(JSON.stringify(encodeSnapshot(w, m.team, m.events)));
+        m.conn.send(JSON.stringify(encodeSnapshot(w, m.team, m.events, m.view)));
         m.events = [];
       }
     }
@@ -277,6 +278,13 @@ attachWebSocket(http, '/ws', (conn) => {
         const i = unpackInput(msg.i);
         c.input = i;
         for (const k of ['up', 'down', 'left', 'right', 'jump', 'shoot', 'menuUp', 'menuDown']) if (i[k]) c.latch[k] = true;
+        break;
+      }
+      case 'view': {
+        // spectator camera: [x, y, halfWidth, halfHeight] in world px, or null to follow the own pilot
+        const v = msg.v;
+        c.view = Array.isArray(v) && v.length === 4 && v.every((n) => typeof n === 'number' && Number.isFinite(n))
+          ? { x: v[0], y: v[1], hw: Math.min(Math.abs(v[2]), 40000), hh: Math.min(Math.abs(v[3]), 40000) } : null;
         break;
       }
       case 'create': {

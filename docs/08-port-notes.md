@@ -51,8 +51,10 @@ What was ported faithfully, and where the web version deliberately differs.
 | Colours 3–8 | yellow, green, orange, purple, pink, white — blue art recoloured at load time |
 | Online view | single full-screen camera + new compact HUD (the original dashboard art is 2-player only) |
 
+| Spectator view | F1 spectator mode (unused) | Tab toggles a free camera in couch and online games: drag to move, wheel to zoom, click the minimap | decided with Gil, 2 Dec 2026 |
+
 ## Dropped (for now)
-Replays, AI opponent / autobuilder, load-map, spectator mode (F1), stats graphs, ship "talk dirty" bubbles.
+Replays, AI opponent / autobuilder, load-map, stats graphs, ship "talk dirty" bubbles.
 
 ## Known gaps / ideas
 - Bitmap fonts from the original (DD_*, FH_M) are replaced with a monospace font.

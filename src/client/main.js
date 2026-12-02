@@ -4,12 +4,13 @@
 import { World } from '../sim/world.js';
 import { GAME } from '../sim/data.js';
 import { loadAssets, drawSprite } from './assets.js';
-import { initInput, readPlayer, readOnline, heldKeys, keyPressed, clearPressed, gamepads, padPressedAny, latchPads, endTick, typing } from './input.js';
-import { renderCouch, renderOnline, addEffects, addMessages, stepEffects, clearEffects, text as drawText, W, H, COLORS, TEAM_NAMES } from './render.js';
+import { initInput, readPlayer, readOnline, heldKeys, isHeld, keyPressed, clearPressed, gamepads, padPressedAny, latchPads, endTick, typing } from './input.js';
+import { renderCouch, renderOnline, renderSpectator, spectatorMinimapRect, addEffects, addMessages, stepEffects, clearEffects, text as drawText, W, H, COLORS, TEAM_NAMES } from './render.js';
 import { fromWorld } from './viewmodel.js';
 import { unlockAudio, play, toggleMute } from './audio.js';
 import { NetClient, defaultServerUrl, normalizeServer } from './net.js';
 import { loadOverrides, saveOverrides, countChanged, currentConfig } from './params.js';
+import { spec, initSpectator, toggleSpectator, resetSpectator, setSpectatorMap, panScreen, spectatorView } from './spectator.js';
 
 const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('game'));
 const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
@@ -42,8 +43,27 @@ function newCouchGame() {
   const cfg = currentConfig(); // parameters from the parameters page
   world = new World({ seed: (Math.random() * 2 ** 32) >>> 0, players: 2, cfg, mapStyle: /** @type {any} */ (cfg.game.couchMapStyle) });
   clearEffects();
+  resetSpectator();
   scene = 'couch';
   clearPressed();
+}
+
+/** where the online camera was last (for Tab: the spectator camera starts there) */
+let onlineFocus = /** @type {{x:number,y:number}|null} */ (null);
+let sentView = '', sentViewAt = 0;
+/** tell the server which part of the map to send (spectator) or null (follow my pilot); throttled */
+function syncView() {
+  let key = 'null', v = null;
+  if (spec.on) {
+    const s = spectatorView();
+    v = [Math.round(s.x), Math.round(s.y), Math.round(s.hw), Math.round(s.hh)];
+    key = v.map((n) => Math.round(n / 40)).join(',');
+  }
+  const now = performance.now();
+  if (key !== sentView && (now - sentViewAt > 100 || key === 'null')) {
+    net.send({ t: 'view', v });
+    sentView = key; sentViewAt = now;
+  }
 }
 
 /** @param {any[]} events @param {{x:number,y:number}[]} listeners */
@@ -223,6 +243,8 @@ net.onChange = () => {
   if (net.playing && scene !== 'onlineGame') {
     scene = 'onlineGame';
     onlineMenu = false;
+    resetSpectator();
+    sentView = '';
     hideOnline();
     clearEffects();
     clearPressed();
@@ -247,13 +269,17 @@ function update() {
     else if (keyPressed('Digit4')) { location.href = 'params.html'; }
     else if (confirm) { unlockAudio(); menuAction(menuIndex); }
   } else if (scene === 'couch' && world) {
+    if (keyPressed('Tab')) {
+      const [a, b] = world.pilots;
+      toggleSpectator(a && b ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } : a);
+    }
     if (keyPressed('Escape') || keyPressed('KeyP') || padPressedAny([9])) scene = 'pause';
     else {
       world.step([readPlayer(0), readPlayer(1)]);
       endTick();
       addEffects(world.events);
       addMessages(world.events);
-      playSounds(world.events, world.pilots);
+      playSounds(world.events, spec.on ? [spec] : world.pilots);
       stepEffects();
       if (world.winner) scene = 'win';
     }
@@ -266,6 +292,13 @@ function update() {
     else if (keyPressed('Escape')) scene = 'title';
   } else if (scene === 'onlineGame') {
     if (keyPressed('Escape') || padPressedAny([9])) onlineMenu = !onlineMenu;
+    if (keyPressed('Tab')) toggleSpectator(onlineFocus);
+    if (spec.on && !typing()) {
+      // WASD pans the spectator camera online (the arrows still steer your pilot)
+      const k = 18;
+      panScreen((isHeld('KeyD') ? k : 0) - (isHeld('KeyA') ? k : 0), (isHeld('KeyS') ? k : 0) - (isHeld('KeyW') ? k : 0));
+    }
+    syncView();
     if (onlineMenu && net.room?.host === net.id) {
       for (const [k, level] of [['Digit1', 'easy'], ['Digit2', 'medium'], ['Digit3', 'hard']]) {
         if (keyPressed(k)) { net.send({ t: 'addAI', level }); onlineMenu = false; }
@@ -333,7 +366,7 @@ function drawTitle() {
   drawText(ctx, 'Build a power generator first · press jump again in the air and hold it for the jetpack (uses energy)', 960, 934, 20, '#9a9', 'center', 'middle');
   drawText(ctx, 'Hold up/W in space to grab any ship — enemy ships get captured', 960, 962, 20, '#9a9', 'center', 'middle');
   const pads = gamepads().length;
-  drawText(ctx, `${pads} gamepad${pads === 1 ? '' : 's'} connected · Esc pause · M mute`, 960, 1030, 16, '#777', 'center', 'middle');
+  drawText(ctx, `${pads} gamepad${pads === 1 ? '' : 's'} connected · Esc pause · M mute · Tab spectator view (drag to move, wheel to zoom)`, 960, 1030, 16, '#777', 'center', 'middle');
 }
 
 canvas.addEventListener('pointerdown', (e) => {
@@ -353,7 +386,7 @@ function drawPause() {
   ctx.fillStyle = 'rgba(0,0,0,0.6)';
   ctx.fillRect(0, 0, W, H);
   drawText(ctx, 'PAUSED', 960, 380, 90, '#fff', 'center', 'middle');
-  drawText(ctx, 'Esc / Start  resume     R / Y  restart     Q / B  quit to title', 960, 500, 28, '#ccc', 'center', 'middle');
+  drawText(ctx, 'Esc / Start  resume     R / Y  restart     Q / B  quit to title     Tab  spectator view', 960, 500, 28, '#ccc', 'center', 'middle');
 }
 
 /** @param {number} winner @param {Record<number, any>} stats @param {number} frame @param {Record<number,string>} [names] */
@@ -391,10 +424,14 @@ function draw() {
       addEffects(events);
       addMessages(events);
       const me = vm.pilots.find((p) => p.team === net.team);
-      playSounds(events, me ? [me] : vm.pilots);
+      if (me) onlineFocus = { x: me.x, y: me.y };
+      playSounds(events, spec.on ? [spec] : me ? [me] : vm.pilots);
       const names = {}, connected = {};
       for (const p of net.room?.players || []) if (p.team) { names[p.team] = p.name; connected[p.team] = p.on; }
-      renderOnline(ctx, vm, net.team, { ping: net.ping, names, connected, held: heldKeys() });
+      if (spec.on) {
+        setSpectatorMap(vm.W, vm.H, spectatorMinimapRect(vm));
+        renderSpectator(ctx, vm, spec, net.team, { ping: net.ping, names, connected });
+      } else renderOnline(ctx, vm, net.team, { ping: net.ping, names, connected, held: heldKeys() });
     } else {
       drawBackdrop();
       drawText(ctx, 'Waiting for the server…', 960, 540, 40, '#fff', 'center', 'middle');
@@ -404,7 +441,7 @@ function draw() {
       ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(0, 0, W, H);
       drawText(ctx, 'MENU', 960, 420, 80, '#fff', 'center', 'middle');
       drawText(ctx, 'Esc / Start  back to the game     Q / B  leave the match', 960, 520, 28, '#ccc', 'center', 'middle');
-      drawText(ctx, '(the match keeps running while this menu is open)', 960, 570, 20, '#888', 'center', 'middle');
+      drawText(ctx, '(the match keeps running while this menu is open) · Tab spectator view', 960, 570, 20, '#888', 'center', 'middle');
       if (net.room?.host === net.id) drawText(ctx, 'Add an AI player now (the map grows):  1 easy   2 medium   3 hard', 960, 640, 26, '#ffd21e', 'center', 'middle');
       drawText(ctx, `Invite more players with room code ${net.room?.code || ''} — they can join while the match runs`, 960, 690, 20, '#9cf', 'center', 'middle');
     }
@@ -416,7 +453,13 @@ function draw() {
     }
     return;
   }
-  if (world) renderCouch(ctx, fromWorld(world));
+  if (world) {
+    const vm = fromWorld(world);
+    if (spec.on) {
+      setSpectatorMap(vm.W, vm.H, spectatorMinimapRect(vm));
+      renderSpectator(ctx, vm, spec, null, {});
+    } else renderCouch(ctx, vm);
+  }
   if (scene === 'pause') drawPause();
   if (scene === 'win' && world) {
     drawResults(world.winner, world.stats, world.frame, {}, world.winReason);
@@ -439,6 +482,7 @@ function frame(now) {
 }
 
 initInput();
+initSpectator(canvas);
 addEventListener('keydown', () => unlockAudio(), { once: true });
 $('fs').addEventListener('click', () => {
   const el = document.documentElement;

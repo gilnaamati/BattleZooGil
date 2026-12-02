@@ -111,20 +111,25 @@ function healthbar(ctx, x, y, frac) {
 /**
  * World view centred on `focus`, drawn into a port of the canvas.
  * @param {CanvasRenderingContext2D} ctx @param {ViewModel} vm
- * @param {{x:number,y:number}} focus @param {{x:number,y:number,w:number,h:number,anchorY:number}} port
+ * @param {{x:number,y:number}} focus
+ * @param {{x:number,y:number,w:number,h:number,anchorY:number,zoom?:number}} port zoom < 1 shows more of the world
  */
 function drawView(ctx, vm, focus, port) {
   ensureStars(vm);
-  const camX = Math.round(focus.x - port.w / 2);
-  const camY = Math.round(focus.y - port.anchorY);
+  const z = port.zoom || 1;
+  const vw = port.w / z, vh = port.h / z;
+  const camX = z === 1 ? Math.round(focus.x - port.w / 2) : focus.x - port.w / 2 / z;
+  const camY = z === 1 ? Math.round(focus.y - port.anchorY) : focus.y - port.anchorY / z;
   ctx.save();
   ctx.beginPath();
   ctx.rect(port.x, port.y, port.w, port.h);
   ctx.clip();
   ctx.fillStyle = 'rgb(11,1,27)';
   ctx.fillRect(port.x, port.y, port.w, port.h);
-  ctx.translate(port.x - camX, port.y - camY);
-  const inView = (x, y, m) => x > camX - m && x < camX + port.w + m && y > camY - m && y < camY + port.h + m;
+  ctx.translate(port.x, port.y);
+  if (z !== 1) ctx.scale(z, z);
+  ctx.translate(-camX, -camY);
+  const inView = (x, y, m) => x > camX - m && x < camX + vw + m && y > camY - m && y < camY + vh + m;
 
   for (const s of stars) {
     if (!inView(s.x, s.y, 2)) continue;
@@ -352,7 +357,8 @@ function drawDashboard(ctx, vm) {
 }
 
 /** @param {{x:number,y:number,w:number,h:number}} r @param {number|null} me */
-function drawMinimap(ctx, vm, r, me) {
+/** @param {{x:number,y:number,hw:number,hh:number}|null} [cam] spectator camera, drawn as a white frame */
+function drawMinimap(ctx, vm, r, me, cam = null) {
   const xr = r.w / vm.W, yr = r.h / vm.H;
   const mps = (SPRITES.spr_map_planet?.w || 87) - 10;
   ctx.save();
@@ -379,6 +385,11 @@ function drawMinimap(ctx, vm, r, me) {
     }
     ctx.fillStyle = colorOf(p.team);
     ctx.fillRect(r.x + p.x * xr - 3, r.y + p.y * yr - 3, 6, 6);
+  }
+  if (cam && (2 * cam.hw < vm.W || 2 * cam.hh < vm.H)) {
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(r.x + (cam.x - cam.hw) * xr, r.y + (cam.y - cam.hh) * yr, 2 * cam.hw * xr, 2 * cam.hh * yr);
   }
   ctx.restore();
 }
@@ -510,13 +521,8 @@ function drawKeyGuide(ctx, vm, mine, held, me) {
  * @param {CanvasRenderingContext2D} ctx @param {ViewModel} vm @param {number} me my team
  * @param {{ping?:number, names?:Record<number,string>, connected?:Record<number,boolean>, held?:Record<string,boolean>}} extra
  */
-export function renderOnline(ctx, vm, me, extra = {}) {
-  ctx.clearRect(0, 0, W, H);
-  const mine = vm.pilots.find((p) => p.team === me) || vm.pilots[0];
-  if (!mine) return;
-  drawView(ctx, vm, mine, { x: 0, y: 0, w: W, h: H, anchorY: 470 });
-
-  // scoreboard (top-left)
+/** players and planet counts (top-left), with the match clock and ping */
+function drawScoreboard(ctx, vm, me, extra = {}) {
   const rows = [...vm.pilots].sort((a, b) => b.planets - a.planets);
   panel(ctx, 16, 16, 330, 54 + rows.length * 30);
   text(ctx, shareWins(vm) ? `Hold ${vm.winNumber} of ${vm.planets.length} planets` : `${vm.planets.length} planets · most wins`, 30, 28, 18, '#bbb');
@@ -531,6 +537,14 @@ export function renderOnline(ctx, vm, me, extra = {}) {
     text(ctx, String(p.planets), 330, y, 22, colorOf(p.team), 'right');
   });
   if (extra.ping !== undefined) text(ctx, `${extra.ping} ms`, 360, 20, 16, '#888', 'left');
+}
+
+export function renderOnline(ctx, vm, me, extra = {}) {
+  ctx.clearRect(0, 0, W, H);
+  const mine = vm.pilots.find((p) => p.team === me) || vm.pilots[0];
+  if (!mine) return;
+  drawView(ctx, vm, mine, { x: 0, y: 0, w: W, h: H, anchorY: 470 });
+  drawScoreboard(ctx, vm, me, extra);
 
   // ---- right side, bottom-aligned: energy panel at the bottom, build menu above it, bars to its right
   const energyH = 150, energyY = H - 16 - energyH;
@@ -659,3 +673,29 @@ export function renderOnline(ctx, vm, me, extra = {}) {
 }
 
 export { colorOf };
+
+// ---------- spectator: free camera over the whole map ----------
+/** where the spectator minimap goes (also used for clicks) @param {ViewModel} vm */
+export function spectatorMinimapRect(vm) {
+  const s = Math.min(380 / vm.W, 300 / vm.H);
+  const w = Math.round(vm.W * s), h = Math.round(vm.H * s);
+  return { x: W - w - 22, y: H - h - 22, w, h };
+}
+
+/**
+ * @param {CanvasRenderingContext2D} ctx @param {ViewModel} vm
+ * @param {{x:number,y:number,zoom:number}} cam @param {number|null} me
+ */
+export function renderSpectator(ctx, vm, cam, me, extra = {}) {
+  ctx.clearRect(0, 0, W, H);
+  drawView(ctx, vm, cam, { x: 0, y: 0, w: W, h: H, anchorY: H / 2, zoom: cam.zoom });
+  drawScoreboard(ctx, vm, me, extra);
+  const mm = spectatorMinimapRect(vm);
+  panel(ctx, mm.x - 6, mm.y - 6, mm.w + 12, mm.h + 12);
+  drawMinimap(ctx, vm, mm, me, { x: cam.x, y: cam.y, hw: W / 2 / cam.zoom, hh: H / 2 / cam.zoom });
+  panel(ctx, 660, 16, 600, 58);
+  text(ctx, 'SPECTATOR', 960, 24, 22, '#ffd21e', 'center');
+  text(ctx, 'drag to move · wheel to zoom · click the minimap · Tab to go back', 960, 52, 14, '#bbb', 'center');
+  text(ctx, `zoom ${Math.round(cam.zoom * 100)} %`, 1240, 26, 13, '#888', 'right');
+  if (vm.countdown) text(ctx, String(vm.countdown.count), 960, 330, 160, colorOf(vm.countdown.team), 'center', 'middle');
+}
