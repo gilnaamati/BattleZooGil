@@ -236,3 +236,94 @@ Tuned in rounds of 8–12 games per pair. What changed in `AI_STYLES`:
   while it grows — the natural strength of a greedy style.
 - **Leader raids:** 165 started, 119 picked up by a ship, 53 ejected over the target.
 - **Never standing still:** AIs stood still on a planet only 1–2 % of the time.
+
+## Tuning sets, composites and flexibility — 2 Dec 2026
+**Tuning sets.** The AI style numbers now come in sets, and the set is chosen with the `aiTuningSet` parameter
+(Parameters page → AI players):
+
+| Value | Meaning |
+|---|---|
+| auto (default) | set 1 with 2 players, set 2 with 3 or more |
+| 1 | always set 1 |
+| 2 | always set 2 |
+
+- **Set 1 — tuned for 1-vs-1:** the retuned numbers above, kept unchanged as the backup.
+- **Set 2 — tuned for free-for-all:** set 1, except that every style except Economy builds more economy before its army.
+  The exact changes are in `AI_STYLES_FFA` in data.js.
+- **Each set has its own editable table** on the Parameters page ("AI styles — Set 1 …", "… Set 2 …").
+  Overrides are saved per set (`aiSet1` / `aiSet2`).
+
+**Run commands.** `tests/ai_balance.mjs` (duels / ffa / blends / flex, with `--set`, `--ov`, `--flex`, `--part`), and
+`tests/ai_report.mjs` merges and prints the results.
+
+### Free-for-all with set 2 (48 games, 6 players, 10 min, flexibility off)
+| | Economy | Aggr | Tech | Leader | Land | Sabo |
+|---|---|---|---|---|---|---|
+| set 1 | **19** | 5 | 5 | 6 | 3 | 10 |
+| set 2 | **13** | 9 | 4 | 5 | 3 | 14 |
+
+Economy's share of wins dropped from 40 % to 27 %. Saboteur (birds against generators) and Aggressive gained the most.
+
+### Are composite AIs any good? (`blends`, 120 duels + 20 FFA)
+- **A blend of two styles beats each of its own parts 65 % of the time.** Every style improves when blended (50–73 %).
+  Aggressive improves least.
+- **In free-for-alls with 3 blends and 3 pure styles, a blend won 12 of 20.**
+- **Mixing covers weaknesses: a pure style is the easiest to counter.** If you want stronger AIs, lower
+  `aiPureStyleChance` (0.4 now).
+
+### Flexibility: AIs change approach mid-game
+**Parameters:**
+- `aiFlexibility` (default 1): how far an AI may lean away from its own style. At 1 up to half of its blend can
+  shift; it always keeps at least half of its own style.
+- `aiAdaptSeconds` 10: how often it re-assesses the situation.
+- `aiAdaptRate` 0.8 per minute: how fast the blend shifts.
+- `aiAdaptCommitSeconds` 30: the shortest time it keeps a response.
+- Easy AIs never adapt; medium ones adapt 60 % as far and half as often.
+
+**What it reacts to, first match wins:**
+1. Someone has 80 % of the winning planet count → everyone leans **Aggressive** and targets that player ("stop the leader").
+2. It lost 2+ planets in 40 s, or half its planets are under attack → **Technology** ("under attack").
+3. 8+ enemy dogs, birds or abominations are near its planets → **Technology** ("enemy fleet nearby").
+4. Behind on planets in the last 35 % of the time limit → **Land-grabber** ("behind on time").
+5. An enemy has 1.3× its generators and hardly any defence → **Saboteur**, targeting that enemy ("rich, open enemy").
+6. 1.5× the planets of the next player → **Economy** ("ahead").
+
+The spectator scoreboard shows the current lean, e.g. "Economy · picks on the closest → leaning Technology 30 % (under attack)".
+
+**Results** (the same style flexible or fixed, against fixed opponents on the same maps):
+
+| | Flexible | Fixed |
+|---|---|---|
+| 1-vs-1, all styles (240 games) | 50 % | 43 % |
+| FFA, 3 flexible + 3 fixed seats (24 games) | 16 wins | 8 wins |
+
+- **Flexibility never made a style worse.** Leader gained most in duels (40 → 60 %).
+- **The first version adapted too slowly** (every 20 s, 0.3 per minute) and made no difference. The faster settings
+  above are the ones that help.
+
+### Everything on (current defaults: auto sets, flexibility 1)
+**1-vs-1** (8 games per pair, set 1):
+
+| Style | Win rate |
+|---|---|
+| Saboteur | 55 % |
+| Leader | 53 % |
+| Land-grabber | 53 % |
+| Technology | 50 % |
+| Economy | 45 % |
+| Aggressive | 45 % |
+
+Average match length 3.7 min; 102 of 120 won by the planet share.
+
+**Free-for-all** (36 games, set 2):
+
+| Style | Wins |
+|---|---|
+| Saboteur | 11 |
+| Aggressive | 8 |
+| Economy | 6 |
+| Leader | 4 |
+| Land-grabber | 4 |
+| Technology | 3 |
+
+10 games were won by the planet share, 26 by the time limit.

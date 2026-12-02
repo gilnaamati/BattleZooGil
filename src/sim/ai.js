@@ -10,7 +10,7 @@
 // It never stands still: with nothing to do it runs back and forth, and a long wait for energy sends it to
 // another planet.
 import { Rng, pdir, pdist, compareAngles, angleDiff } from './gm.js';
-import { GAME, AI_STYLES, AI_STYLE_LABELS } from './data.js';
+import { GAME, AI_STYLES, AI_STYLE_LABELS, aiStylesFor } from './data.js';
 
 /** @typedef {import('./world.js').World} World */
 /** @typedef {import('./pilot.js').Pilot} Pilot */
@@ -63,7 +63,8 @@ function blendDials(styles, weights) {
 export class AIPlayer {
   /**
    * @param {number} team @param {Level} level @param {number} seed
-   * @param {{cfg?: import('./data.js').Config, style?: any, targeting?: Targeting}} [opts]
+   * @param {{cfg?: import('./data.js').Config, style?: any, targeting?: Targeting, players?: number, flexibility?: number}} [opts]
+   *   players: match size (picks the tuning set when aiTuningSet is 'auto')
    */
   constructor(team, level, seed, opts = {}) {
     this.team = team;
@@ -74,8 +75,22 @@ export class AIPlayer {
     this.style = pickStyle(this.rng, game, opts.style);
     /** @type {Targeting} */
     this.targeting = opts.targeting || TARGETINGS[Math.floor(this.rng.random(TARGETINGS.length))];
-    this.dials = blendDials(opts.cfg?.aiStyles || AI_STYLES, this.style);
-    this.label = `${styleLabel(this.style)} · picks on the ${this.targeting === 'leader' ? 'leader' : this.targeting}`;
+    this.styleTable = opts.cfg ? aiStylesFor(opts.cfg, opts.players ?? 2) : AI_STYLES;
+    this.dials = blendDials(this.styleTable, this.style);
+    // flexibility: how far the AI may move away from its own style when the situation calls for it (0 = never)
+    this.flexibility = opts.flexibility ?? game.aiFlexibility;
+    if (level === 'easy') this.flexibility = 0;
+    else if (level === 'medium') this.flexibility *= 0.6;
+    /** the blend it was born with; `this.style` is the blend it plays right now */
+    this.home = { ...this.style };
+    this.response = /** @type {string|null} */ (null); // the style it is leaning towards, and why
+    this.responseReason = '';
+    this.responseSince = 0;
+    this.adaptTimer = 0;
+    this.planetHistory = /** @type {[number, number][]} */ ([]);
+    this.forceEnemy = 0;
+    this.labelChanged = false;
+    this.updateLabel();
     this.timer = 0;
     /** @type {any} */
     this.plan = { kind: 'wait' };
@@ -99,7 +114,7 @@ export class AIPlayer {
     this.threatChoice = /** @type {{planet:any, hold:boolean, until:number}|null} */ (null);
     this.shootCooldown = 0;
     /** counters for the balancing runs */
-    this.stats = { raids: 0, pickups: 0, ejects: 0, still: 0, frames: 0 };
+    this.stats = { raids: 0, pickups: 0, ejects: 0, still: 0, frames: 0, changes: 0 };
     this.onPlanet = false;
   }
 
@@ -141,6 +156,7 @@ export class AIPlayer {
 
   /** choose the enemy to pick on (re-checked every few seconds) */
   chooseEnemy(world, me) {
+    if (this.forceEnemy && world.pilots.some((p) => p.team === this.forceEnemy)) { this.enemy = this.forceEnemy; return; }
     if (--this.enemyTimer > 0 && world.pilots.some((p) => p.team === this.enemy)) return;
     this.enemyTimer = 300 / Math.max(1, this.reaction(world));
     const foes = world.pilots.filter((p) => p.team !== this.team);
@@ -382,8 +398,94 @@ export class AIPlayer {
     return best;
   }
 
+  // ------------------------------------------------------------------ flexibility
+  updateLabel() {
+    const target = this.targeting === 'leader' ? 'leader' : this.targeting;
+    let l = `${styleLabel(this.home)} · picks on the ${target}`;
+    if (this.response && (this.style[this.response] || 0) > (this.home[this.response] || 0) + 0.04) l += ` → leaning ${AI_STYLE_LABELS[this.response]} ${Math.round((this.style[this.response] || 0) * 100)} % (${this.responseReason})`;
+    if (l !== this.label) { this.label = l; this.labelChanged = true; }
+  }
+
+  /** what the situation calls for right now: [style, reason] or null */
+  assess(world, me) {
+    const g = world.cfg.game;
+    const now = world.frame;
+    this.planetHistory.push([now, me.planets]);
+    while (this.planetHistory.length && this.planetHistory[0][0] < now - 40 * 60) this.planetHistory.shift();
+    const lost = Math.max(0, ...this.planetHistory.map((h) => h[1])) - me.planets;
+    const foes = world.pilots.filter((p) => p.team !== this.team);
+    if (!foes.length) return null;
+    const best = foes.reduce((a, b) => (b.planets > a.planets ? b : a));
+    // 1. someone is close to winning by planet share: everybody gangs up on them
+    if (world.winByShare && best.planets >= world.winNumber * 0.8 && best.planets > me.planets) return ['aggressive', 'stop the leader', best.team];
+    // 2. losing planets, or several of ours under attack: dig in
+    const mine = world.planets.filter((p) => p.team === this.team);
+    const attacked = mine.filter((p) => this.threatened(world, p)).length;
+    if (lost >= 2 || (mine.length >= 2 && attacked >= Math.max(2, mine.length / 2))) return ['technology', 'under attack'];
+    // 3. a big enemy fleet near our planets: anti-air
+    let fleet = 0;
+    const r = g.aiThreatRange;
+    for (const s of world.ships) {
+      if (s.team === this.team || s.def.name === 'eye_ship') continue;
+      if (mine.some((p) => Math.abs(s.x - p.x) < r && Math.abs(s.y - p.y) < r)) fleet++;
+    }
+    if (fleet >= 8) return ['technology', 'enemy fleet nearby'];
+    // 4. behind on planets with the clock running out: grab what we can
+    if (g.winByTime && world.timeLeft >= 0 && world.timeLeft < world.timeLimitFrames * 0.35 && best.planets > me.planets) return ['landgrab', 'behind on time'];
+    // 5. an enemy richer than us that hardly defends: bomb its economy
+    const myGens = world.owned(this.team).generator || 0;
+    for (const f of foes) {
+      const o = world.owned(f.team);
+      const defence = (o.turret || 0) + (o.eye_factory || 0);
+      if ((o.generator || 0) >= Math.max(10, myGens * 1.3) && defence <= f.planets) return ['saboteur', 'rich, open enemy', f.team];
+    }
+    // 6. comfortably ahead: grow and protect the lead
+    const second = foes.reduce((a, b) => Math.max(a, b.planets), 0);
+    if (me.planets >= 4 && me.planets >= second * 1.5) return ['economy', 'ahead'];
+    return null;
+  }
+
+  /** every few seconds: lean towards the style the situation calls for (at most `flexibility` / 2 of the blend) */
+  adapt(world, me) {
+    if (this.flexibility <= 0) return;
+    const g = world.cfg.game;
+    if (--this.adaptTimer > 0) return;
+    const period = g.aiAdaptSeconds * 60 * (this.level === 'medium' ? 2 : 1);
+    this.adaptTimer = period / Math.max(1, this.reaction(world));
+    let a = this.assess(world, me);
+    if (a && (this.home[a[0]] || 0) >= 0.5) a = null; // already mostly that style: nothing to change
+    const want = a ? a[0] : null;
+    // stick with a response for a while, so it doesn't flip-flop
+    if (want !== this.response && world.frame - this.responseSince >= g.aiAdaptCommitSeconds * 60) {
+      this.response = want;
+      this.responseReason = a ? a[1] : '';
+      this.responseSince = world.frame;
+      this.forceEnemy = a && a[2] ? a[2] : 0;
+      if (want) this.stats.changes++;
+    }
+    // move the blend gradually: home style × (1 − s) + response × s, s = flexibility / 2
+    const s = this.response ? this.flexibility / 2 : 0;
+    const target = {};
+    for (const [n, w] of Object.entries(this.home)) target[n] = w * (1 - s);
+    if (this.response) target[this.response] = (target[this.response] || 0) + s;
+    const step = g.aiAdaptRate * (period / 3600); // share per minute → per check
+    const next = {};
+    for (const n of new Set([...Object.keys(target), ...Object.keys(this.style)])) {
+      const cur = this.style[n] || 0, t = target[n] || 0;
+      const v = cur + Math.max(-step, Math.min(step, t - cur));
+      if (v > 0.005) next[n] = v;
+    }
+    const sum = Object.values(next).reduce((x, y) => x + y, 0) || 1;
+    for (const n of Object.keys(next)) next[n] /= sum;
+    this.style = next;
+    this.dials = blendDials(this.styleTable, this.style);
+    if (!this.response && Object.entries(this.home).every(([n, w]) => Math.abs((this.style[n] || 0) - w) < 0.01)) this.style = { ...this.home };
+    this.updateLabel();
+  }
+
   // ------------------------------------------------------------------ decisions
   replan(world, me) {
+    this.adapt(world, me);
     this.chooseEnemy(world, me);
     if (this.buildDelay > 0) { this.buildDelay -= this.reaction(world); return; }
     if (me.state !== 'on_planet' || !me.pusher) return; // keep the current plan while flying

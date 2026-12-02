@@ -110,7 +110,7 @@ class Room {
     const pilot = w.addPlayer();
     if (!pilot) return 'Room is full (8 players).';
     c.team = pilot.team; c.input = EMPTY_INPUT; c.latch = {}; c.events = []; c.room = this;
-    if (c.bot) c.ai = new AIPlayer(c.team, /** @type {any} */ (c.bot), (Math.random() * 2 ** 31) | 0, { cfg: w.cfg });
+    if (c.bot) c.ai = new AIPlayer(c.team, /** @type {any} */ (c.bot), (Math.random() * 2 ** 31) | 0, { cfg: w.cfg, players: w.pilots.length });
     this.members.push(c);
     const map = encodeMap(w);
     for (const m of this.members) if (m !== c) m.conn?.send(JSON.stringify(map));
@@ -175,7 +175,7 @@ class Room {
     this.members = seated;
     seated.forEach((m, i) => {
       m.team = i + 1; m.input = EMPTY_INPUT; m.latch = {}; m.events = []; m.view = null;
-      if (m.bot) m.ai = new AIPlayer(m.team, /** @type {any} */ (m.bot), (Math.random() * 2 ** 31) | 0, { cfg });
+      if (m.bot) m.ai = new AIPlayer(m.team, /** @type {any} */ (m.bot), (Math.random() * 2 ** 31) | 0, { cfg, players: seated.length });
     });
     this.world = new World({ players: seated.length, seed: (Math.random() * 2 ** 32) >>> 0, cfg,
       menuOrder: menuOrderFor(cfg.buildings), mapStyle: /** @type {any} */ (cfg.game.onlineMapStyle) });
@@ -216,6 +216,8 @@ class Room {
       m.latch = {};
     }
     w.step(inputs);
+    // an AI changed what it leans towards: refresh the room info (its label shows in spectator view)
+    if (this.members.some((m) => m.ai?.labelChanged)) { for (const m of this.members) if (m.ai) m.ai.labelChanged = false; this.broadcast(this.info()); }
     for (const m of this.members) for (const e of w.events) m.events.push(e);
     this.tick++;
     if (this.tick % SNAPSHOT_EVERY === 0 || w.winner) {

@@ -9,7 +9,9 @@
   never the GAME/BUILDINGS/SHIPS/BULLETS constants directly; the client renders from `vm.cfg`. New parameters go
   in data.js GAME **and** in a section of `src/client/params-page.js` (otherwise they land in "Other").
 - AI players: `src/sim/ai.js`, run by the server. Play styles (numbers in `AI_STYLES`, data.js) + difficulty; see
-  `docs/09-ai-styles.md`. Headless balancing: `node tests/ai_balance.mjs duels|ffa …` (`tests/ai_match.mjs` = one match).
+  `docs/09-ai-styles.md`. Two tuning sets (`AI_TUNING_SETS`: 1 = 1-vs-1, 2 = free-for-all, `aiTuningSet`) and
+  mid-game flexibility (`aiFlexibility`). Headless balancing: `node tests/ai_balance.mjs duels|ffa|blends|flex …`
+  then `node tests/ai_report.mjs <outputs>` (`tests/ai_match.mjs` = one match).
 - Before committing: `node tests/sim_scenarios.mjs` must pass; `npx tsc -p jsconfig.json` should be clean.
 - Design docs and decisions are in `docs/` (mirrored in the claude.ai "Battlezoo" project). Record deviations
   from the original in `docs/08-port-notes.md`.

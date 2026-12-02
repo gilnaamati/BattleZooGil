@@ -104,6 +104,11 @@ export const GAME = {
   pickupOrderRange: 500,
   followOrderRange: 500,
   // ---- AI players
+  aiTuningSet: 'auto', // AI style numbers: 'auto' = set 1 (1-vs-1) with 2 players, set 2 (free-for-all) with 3+; '1'; '2'
+  aiFlexibility: 1, // 0 = AIs keep their style; 1 = up to half of the blend can shift towards what the situation calls for
+  aiAdaptSeconds: 10, // how often an AI re-assesses the situation
+  aiAdaptRate: 0.8, // how fast the blend shifts (share per minute)
+  aiAdaptCommitSeconds: 30, // keep a response at least this long
   aiPureStyleChance: 0.4, // chance an AI plays one style only; otherwise it blends two (20–80 % … 80–20 %)
   aiBlendMin: 0.2, // smallest share of the second style in a blend
   aiIdleRunMin: 120, // an AI with nothing to do runs back and forth on its planet: shortest run (px)
@@ -227,12 +232,45 @@ export const AI_STYLES = {
     defMin: 2, defEye: 1, defTurret: 1, hold: 0.8, firstDog: 0, gensPerPlanet: 0, jetReserve: 30, raid: 0, raidSize: 6,
     saveOcto: 0, steal: 0, frontierEyes: 0, spread: 0, forwardArmy: 0.7 },
 };
+/** a copy of a style table with some numbers changed */
+const withChanges = (base, changes) => {
+  const out = JSON.parse(JSON.stringify(base));
+  for (const [style, kv] of Object.entries(changes)) Object.assign(out[style], kv);
+  return /** @type {typeof base} */ (out);
+};
+
+/**
+ * Set 2: tuned for free-for-alls (3+ players) — set 1 with these changes. Every style except Economy puts more
+ * into its economy before building an army (in a crowd, the others fight each other while a greedy player grows).
+ * See docs/09-ai-styles.md.
+ */
+export const AI_STYLES_FFA = withChanges(AI_STYLES, {
+  aggressive: { ecoSpare: 40, genAbove: 0.55, armyPlanets: 2 },
+  technology: { ecoSpare: 40, genAbove: 0.5, armyPlanets: 3, maxPlanets: 8, saveOcto: 0.5, octoSpare: 55 },
+  leader: { ecoSpare: 40, genAbove: 0.55, armyPlanets: 2 },
+  landgrab: { ecoSpare: 45, genAbove: 0.6, armyPlanets: 4, spread: 0.1, gensPerPlanet: 3, fill: 0.5, expand: 0.5, defMin: 4, dog: 2.5, eye: 3.5 },
+  saboteur: { ecoSpare: 42, genAbove: 0.45, armyPlanets: 2, forwardArmy: 0.5 },
+});
+
+/** AI tuning sets, chosen with GAME.aiTuningSet ('auto' = set 1 for 2 players, set 2 for 3 or more) */
+export const AI_TUNING_SETS = {
+  1: { label: 'Set 1 — tuned for 1-vs-1', styles: AI_STYLES },
+  2: { label: 'Set 2 — tuned for free-for-all', styles: AI_STYLES_FFA },
+};
+
 export const AI_STYLE_LABELS = { economy: 'Economy', aggressive: 'Aggressive', technology: 'Technology', leader: 'Leader', landgrab: 'Land-grabber', saboteur: 'Saboteur' };
 
 /**
  * @typedef {{game: typeof GAME, buildings: BuildingDef[], ships: Record<string, ShipDef>,
- *   bullets: Record<string, BulletDef>, aiStyles: typeof AI_STYLES}} Config
+ *   bullets: Record<string, BulletDef>, aiSets: Record<string, typeof AI_STYLES>}} Config
  */
+
+/** the AI style table to use for a match with this many players */
+export function aiStylesFor(cfg, players) {
+  const want = String(cfg.game.aiTuningSet);
+  const id = want === 'auto' ? (players > 2 ? '2' : '1') : want;
+  return cfg.aiSets[id] || cfg.aiSets['1'];
+}
 
 /**
  * A full, independent copy of all game parameters with `overrides` applied. Overrides look like
@@ -241,7 +279,8 @@ export const AI_STYLE_LABELS = { economy: 'Economy', aggressive: 'Aggressive', t
  * @returns {Config}
  */
 export function makeConfig(overrides = {}) {
-  const cfg = JSON.parse(JSON.stringify({ game: GAME, buildings: BUILDINGS, ships: SHIPS, bullets: BULLETS, aiStyles: AI_STYLES }));
+  const cfg = JSON.parse(JSON.stringify({ game: GAME, buildings: BUILDINGS, ships: SHIPS, bullets: BULLETS,
+    aiSets: Object.fromEntries(Object.entries(AI_TUNING_SETS).map(([k, v]) => [k, v.styles])) }));
   const apply = (target, src) => {
     if (!src || typeof src !== 'object') return;
     for (const [k, v] of Object.entries(src)) {
@@ -256,7 +295,13 @@ export function makeConfig(overrides = {}) {
   for (const b of cfg.buildings) apply(b, overrides.buildings?.[b.name]);
   for (const [n, d] of Object.entries(cfg.ships)) apply(d, overrides.ships?.[n]);
   for (const [n, d] of Object.entries(cfg.bullets)) apply(d, overrides.bullets?.[n]);
-  for (const [n, d] of Object.entries(cfg.aiStyles)) apply(d, overrides.aiStyles?.[n]);
+  // per tuning set: overrides.aiSet1 / aiSet2 (older saved overrides used "aiStyles" = set 1)
+  for (const [id, styles] of Object.entries(cfg.aiSets)) {
+    for (const [n, d] of Object.entries(styles)) {
+      apply(d, overrides['aiSet' + id]?.[n]);
+      if (id === '1') apply(d, overrides.aiStyles?.[n]);
+    }
+  }
   return cfg;
 }
 

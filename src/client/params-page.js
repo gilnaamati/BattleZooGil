@@ -1,6 +1,6 @@
 // @ts-check
 // The parameters page: every game parameter in foldable sections, saved as overrides in this browser.
-import { GAME, BUILDINGS, SHIPS, BULLETS, AI_STYLES, AI_STYLE_LABELS } from '../sim/data.js';
+import { GAME, BUILDINGS, SHIPS, BULLETS, AI_TUNING_SETS, AI_STYLE_LABELS } from '../sim/data.js';
 import { loadOverrides, saveOverrides, countChanged } from './params.js';
 
 /** [title, [key, label, help][]] — sections of the general game parameters
@@ -98,6 +98,11 @@ const SECTIONS = [
   ['AI players', [
     ['aiEasyReaction', 'Easy — frames between decisions', ''], ['aiMediumReaction', 'Medium — frames between decisions', ''],
     ['aiHardReaction', 'Hard — frames between decisions', ''],
+    ['aiTuningSet', 'AI tuning set', '"auto" = set 1 (tuned for 1-vs-1) with 2 players, set 2 (tuned for free-for-all) with 3 or more; or always "1" / "2". Each set has its own style tables below'],
+    ['aiFlexibility', 'Flexibility', '0 = an AI keeps its style all match; 1 = up to half of its blend can shift towards what the situation calls for (dig in when attacked, gang up on a near-winner, bomb a rich open enemy, grab planets when behind on time, grow when ahead). Easy AIs never adapt, medium ones less and slower'],
+    ['aiAdaptSeconds', 'Re-assess every (s)', ''],
+    ['aiAdaptRate', 'Shift speed (share per minute)', ''],
+    ['aiAdaptCommitSeconds', 'Keep a response at least (s)', ''],
     ['aiPureStyleChance', 'Chance of a pure style', 'Each AI plays one style (Economy, Aggressive, Technology, Leader, Land-grabber, Saboteur) or blends two; the style tables are under "AI styles"'],
     ['aiBlendMin', 'Blend — smallest share', '0.2 = a blend is somewhere between 20/80 and 80/20'],
     ['aiIdleRunMin', 'Idle run — shortest (px)', 'An AI with nothing to do runs back and forth on its planet'],
@@ -106,7 +111,7 @@ const SECTIONS = [
     ['aiThreatRange', 'Threat distance', 'Enemy ships this close to a planet count as an attack on it'],
   ]],
 ];
-const CHOICES = { onlineMapStyle: ['circular', 'rectangle', 'classic'], couchMapStyle: ['classic', 'circular', 'rectangle'], jetpackDirection: ['feet', 'planet', 'screen'] };
+const CHOICES = { onlineMapStyle: ['circular', 'rectangle', 'classic'], couchMapStyle: ['classic', 'circular', 'rectangle'], jetpackDirection: ['feet', 'planet', 'screen'], aiTuningSet: ['auto', '1', '2'] };
 const SKIP_TABLE_KEYS = new Set(['name', 'menu', 'sprite', 'label', 'sound', 'buildUnit', 'bullet', 'targets', 'type']);
 
 let ov = loadOverrides();
@@ -202,7 +207,9 @@ function build() {
   root.append(table('Buildings', 'buildings', BUILDINGS.map((b) => [b.name, b]), (n, d) => d.label));
   root.append(table('Ships', 'ships', Object.entries(SHIPS), (n) => n.replace('_', ' ')));
   root.append(table('Weapons', 'bullets', Object.entries(BULLETS), (n) => n.replace('_', ' ')));
-  root.append(table('AI styles', 'aiStyles', Object.entries(AI_STYLES), (n) => AI_STYLE_LABELS[n] || n));
+  for (const [id, set] of Object.entries(AI_TUNING_SETS)) {
+    root.append(table(`AI styles — ${set.label}`, 'aiSet' + id, Object.entries(set.styles), (n) => AI_STYLE_LABELS[n] || n));
+  }
   refreshCounts();
 }
 

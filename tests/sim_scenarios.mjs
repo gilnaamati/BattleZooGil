@@ -1,6 +1,7 @@
 // Scenario checks for core mechanics. Usage: node tests/sim_scenarios.mjs
 import { World } from '../src/sim/world.js';
-import { BUILDINGS, makeConfig } from '../src/sim/data.js';
+import { BUILDINGS, makeConfig, aiStylesFor } from '../src/sim/data.js';
+import { AIPlayer } from '../src/sim/ai.js';
 import { Structure } from '../src/sim/structure.js';
 const mk = (o = {}) => ({ up: false, down: false, left: false, right: false, jump: false, shoot: false, sx: 0, sy: 0, ...o });
 let fails = 0;
@@ -160,6 +161,17 @@ for (const reset of [true, false]) {
   for (let k = 0; k < 3; k++) ww.structures.push(new Structure(ww.nextId(), gen, 1, ww.planets[0], k * 30, ww.planets[0].x, ww.planets[0].y, ww.cfg.game));
   ww.step([mk(), mk()]);
   ok(c0 === gen.cost && ww.costOf(1, gen) === gen.cost + 3 * gen.costStep && ww.costOf(2, gen) === gen.cost, `generator cost ${c0} -> ${ww.costOf(1, gen)} after owning 3 (the other player still pays ${ww.costOf(2, gen)})`);
+}
+
+// 9f. AI tuning sets and flexibility settings
+{
+  const cfg = makeConfig({ aiSet2: { economy: { ecoSpare: 77 } } });
+  const s1 = aiStylesFor(cfg, 2), s2 = aiStylesFor(cfg, 6);
+  const forced = aiStylesFor(makeConfig({ game: { aiTuningSet: '1' } }), 6);
+  ok(s1 === cfg.aiSets['1'] && s2 === cfg.aiSets['2'] && s2.economy.ecoSpare === 77 && s1.economy.ecoSpare !== 77 && forced.economy.ecoSpare === s1.economy.ecoSpare,
+    'tuning sets: auto = set 1 for 2 players, set 2 for 6; overrides only touch their own set');
+  const easy = new AIPlayer(1, 'easy', 1, { cfg }), hard = new AIPlayer(1, 'hard', 1, { cfg }), fixed = new AIPlayer(1, 'hard', 1, { cfg, flexibility: 0 });
+  ok(easy.flexibility === 0 && hard.flexibility === cfg.game.aiFlexibility && fixed.flexibility === 0, 'flexibility: easy AIs never adapt, the parameter sets the rest');
 }
 
 // 9c. time limit: most planets wins when time runs out; a tie plays on (overtime)
