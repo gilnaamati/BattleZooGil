@@ -2,6 +2,7 @@
 // The parameters page: every game parameter in foldable sections, saved as overrides in this browser.
 import { GAME, BUILDINGS, SHIPS, BULLETS, AI_TUNING_SETS, AI_STYLE_LABELS } from '../sim/data.js';
 import { loadOverrides, saveOverrides, countChanged } from './params.js';
+import { VERSION } from './version.js';
 
 /** [title, [key, label, help][]] — sections of the general game parameters
  * @type {[string, string[][]][]} */
@@ -32,6 +33,7 @@ const SECTIONS = [
     ['giantTurretsMax', 'Towers on each giant — max', ''],
     ['planetJitterMin', 'Random planet shift — min', 'After placing, every planet moves this far in a random direction, so the map looks organic'],
     ['planetJitterMax', 'Random planet shift — max', ''],
+    ['planetMaxGap', 'Longest gap to a neighbour', 'When the map is made, a planet further than this from its nearest neighbour is pulled closer, so none is cut off'],
     ['mapEdgeMargin', 'Map edge margin', 'The round map encloses the planet farthest from the centre plus this margin'],
   ]],
   ['Player territories & rectangle map', [
@@ -285,3 +287,4 @@ $('#import').onclick = () => {
 };
 
 build();
+document.title = `Battlezoo parameters (version ${VERSION})`;

@@ -43,7 +43,8 @@ export const GAME = {
   giantTurretsMax: 8,
   planetJitterMin: 238, // every planet is then moved a random distance in a random direction (organic look)
   planetJitterMax: 856,
-  mapEdgeMargin: 904, // the round map encloses the farthest planet plus this margin
+  mapEdgeMargin: 904,
+  planetMaxGap: 600, // no planet starts further than this from its nearest neighbour (strays are pulled in) // the round map encloses the farthest planet plus this margin
   spotsPerPlayer: 78, // building spots created for every player (the original had 104 per side; cut by 25 % on 2 Dec 2026)
   planetsPerPlayerMin: 6,
   planetsPerPlayerMax: 10,
@@ -124,7 +125,7 @@ export const GAME = {
   yPushFactor: 0.5,
   ySlowDownFactor: 0.4,
   ySlowDownAddition: 5,
-  jetpackForce: 0.3, // acceleration per frame while the jetpack fires
+  jetpackForce: 0.43, // acceleration per frame while the jetpack fires
   jetpackCost: 0.6, // reserve energy per frame (36 per second)
   jetpackDirection: 'feet', // 'feet' = away from your feet when you press (fixed while held), 'planet' = always away from the nearest planet, 'screen' = up on screen
   shipPickupRadius: 80,

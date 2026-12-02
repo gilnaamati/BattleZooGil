@@ -2,6 +2,7 @@
 // Bootstrap, scenes and the fixed 60 Hz loop.
 // Scenes: title → couch (local split screen) | online (lobby overlay) → onlineGame.
 import { World } from '../sim/world.js';
+import { VERSION } from './version.js';
 import { GAME } from '../sim/data.js';
 import { loadAssets, drawSprite } from './assets.js';
 import { initInput, readPlayer, readOnline, heldKeys, isHeld, keyPressed, clearPressed, gamepads, padPressedAny, latchPads, endTick, typing } from './input.js';
@@ -367,6 +368,7 @@ function drawTitle() {
   drawText(ctx, 'Hold up/W in space to grab any ship — enemy ships get captured', 960, 962, 20, '#9a9', 'center', 'middle');
   const pads = gamepads().length;
   drawText(ctx, `${pads} gamepad${pads === 1 ? '' : 's'} connected · Esc pause · M mute · Tab spectator view (drag to move, wheel to zoom)`, 960, 1030, 16, '#777', 'center', 'middle');
+  drawText(ctx, `version ${VERSION}`, 1900, 1062, 14, '#555', 'right', 'middle');
 }
 
 canvas.addEventListener('pointerdown', (e) => {

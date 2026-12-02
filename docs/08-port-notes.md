@@ -45,6 +45,8 @@ What was ported faithfully, and where the web version deliberately differs.
 | Energy bar scale | — | top of the online building menu = 200 energy (`energyBarTop`) | decided with Gil, 2 Dec 2026 |
 | Power generator cost | 20 | **20 + 1 for every generator you already own** (`costStep`, Buildings table) — tried a flat 30 first, which made Economy stronger | decided with Gil, 2 Dec 2026 — the generator snowball dominated |
 | Building spots | 104 per side | **78 per player** (−25 %), common area 15 + 6 per player | decided with Gil, 2 Dec 2026 |
+| Starting planet | — | the best-connected planet of your territory (nearest neighbours closest), not the outermost one; and when the map is made no planet is left more than 600 px from its nearest neighbour (`planetMaxGap`) | decided with Gil, 2 Dec 2026 |
+| Jetpack push | — | 0.43 per frame (was 0.3) | Gil, 2 Dec 2026 |
 | Parameters | hard-coded | every value editable on the Parameters page, per match (`makeConfig`) | |
 | Build menu | stopped at the first/last item | wraps around (up from the top → bottom, down from the bottom → top); both menus now use the original order, power generator first (Gil, 2 Dec 2026). Scrolling also shows a **build wheel** around your pilot for a moment: the buildings sit around you like the numbers on a clock; a ring and an arrow stay at 2 o'clock (`buildWheelPointer`) and the wheel turns so the selected building sits in the ring; it is opaque, the rest faded, and ones you can't afford are red | decided with Gil |
 | Visuals | — | faint ownership ring around planets, ring around piloted ships, "P1/P2" labels | readability |

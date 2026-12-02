@@ -331,12 +331,48 @@ function territoryRadius(rng, g, n) {
 }
 
 /** the planet of a territory farthest from the map centre -> spawn point just outside it */
-function spawnOnFarthest(planets, cx, cy) {
-  let best = planets[0], bd = -1;
-  for (const p of planets) { const d = pdist(p.x, p.y, cx, cy) + p.size / 2; if (d > bd) { bd = d; best = p; } }
+/**
+ * Starting planet: the best-connected planet of the player's territory (smallest gaps to its two nearest planets),
+ * so nobody starts out on a lonely outpost; among equals the one further from the centre. The pilot stands on
+ * its outer side.
+ */
+function spawnOnStart(planets, all, cx, cy) {
+  let best = planets[0], bs = Infinity;
+  for (const p of planets) {
+    const gaps = all.filter((q) => q !== p).map((q) => pdist(p.x, p.y, q.x, q.y) - p.size / 2 - q.size / 2).sort((a, b) => a - b);
+    const s = (gaps[0] ?? 0) + (gaps[1] ?? 0) - pdist(p.x, p.y, cx, cy) * 0.05;
+    if (s < bs) { bs = s; best = p; }
+  }
   if (!best) return { x: cx, y: cy };
   const a = Math.atan2(best.y - cy, best.x - cx);
   return { x: best.x + Math.cos(a) * (best.size / 2 + 120), y: best.y + Math.sin(a) * (best.size / 2 + 120), planet: best };
+}
+
+/**
+ * No planet stays cut off: one whose nearest neighbour is more than planetMaxGap away moves towards it
+ * (then the spacing pass keeps everything at least planetsMinSpace apart). Only `movable` planets move.
+ */
+function pullInStrays(planets, movable, g) {
+  if (!g.planetMaxGap) return;
+  const canMove = new Set(movable);
+  for (let round = 0; round < 6; round++) {
+    let moved = false;
+    for (const p of planets) {
+      if (!canMove.has(p) || p.giant) continue;
+      let near = null, gap = Infinity;
+      for (const q of planets) {
+        if (q === p) continue;
+        const d = pdist(p.x, p.y, q.x, q.y) - p.size / 2 - q.size / 2;
+        if (d < gap) { gap = d; near = q; }
+      }
+      if (!near || gap <= g.planetMaxGap) continue;
+      const d = pdist(p.x, p.y, near.x, near.y) || 1, k = (gap - g.planetMaxGap * 0.8) / d;
+      p.x += (near.x - p.x) * k; p.y += (near.y - p.y) * k;
+      moved = true;
+    }
+    if (!moved) break;
+    relaxSpacing(planets, movable, g.planetsMinSpace);
+  }
 }
 
 /** enclose all planets in a circle (map W = H = 2 R, corners rounded to a circle) and move the centre to (R, R) */
@@ -401,9 +437,10 @@ function createCircularMap(rng, nextId, n, cfg) {
   // organic look: shift everything randomly (giants stay near the centre), then make spacing legal again
   jitter(rng, map.planets.filter((pl) => !pl.giant), g);
   relaxSpacing(map.planets, map.planets, g.planetsMinSpace);
+  pullInStrays(map.planets, map.planets, g);
 
   encloseCircle(map, g);
-  map.spawns = perPlayer.map((ps) => spawnOnFarthest(ps, map.cx, map.cy));
+  map.spawns = perPlayer.map((ps) => spawnOnStart(ps, map.planets, map.cx, map.cy));
   map.winNumber = Math.max(1, Math.ceil(map.planets.length * g.winShareRandom));
   return map;
 }
@@ -435,6 +472,7 @@ function expandCircularMap(rng, nextId, cfg, map) {
     (x, y, s) => pdist(x, y, t.x, t.y) + s / 2 <= t.r, map.territories.length);
   jitter(rng, mine, g);
   relaxSpacing(map.planets, map.planets.slice(before), g.planetsMinSpace);
+  pullInStrays(map.planets, map.planets.slice(before), g);
   // grow the enclosing circle (keeping the same centre), then shift so the centre is at (R, R) again
   let far = 0;
   for (const p of map.planets) far = Math.max(far, pdist(p.x, p.y, cx, cy) + p.size / 2);
@@ -443,7 +481,7 @@ function expandCircularMap(rng, nextId, cfg, map) {
   for (const p of map.planets) { p.x += dx; p.y += dy; }
   for (const tt of map.territories) { tt.x += dx; tt.y += dy; }
   map.cx = R; map.cy = R; map.W = 2 * R; map.H = 2 * R; map.cornerR = R;
-  const spawn = spawnOnFarthest(mine, map.cx, map.cy);
+  const spawn = spawnOnStart(mine, map.planets, map.cx, map.cy);
   map.winNumber = Math.max(1, Math.ceil(map.planets.length * g.winShareRandom));
   return { spawn, dx, dy };
 }
