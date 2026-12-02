@@ -58,20 +58,20 @@ export const GAME = {
   planetRange: 1000,
   planetSpriteSize: 250,
   planetPushRange: 10, // "atmosphere"
-  planetRotationMax: 0.02, // degrees per frame (each planet gets a random speed up to this, either direction)
-  planetFactoryPush: 0.0003, // push of each factory towards its planet's centre
+  planetRotationMax: 0.004, // degrees per frame (each planet gets a random speed up to this, either direction)
+  planetFactoryPush: 0.000012, // push of each factory towards its planet's centre
   planetRepelDistance: 340, // planets closer than this (surface gap) push each other apart
-  planetRepelForce: 0.05,
+  planetRepelForce: 0.002,
   edgeRepelDistance: 250, // planets closer than this to the map edge are pushed inwards
   edgeRepelForce: 0.01,
   planetWeight: 10, // force / weight = acceleration; weight = planetWeight × (size / 300) ^ planetSizeWeightPower
   planetSizeWeightPower: 1.5, // 0 = all planets equally heavy; > 1 = small planets much lighter than big ones
   planetGravitySizePower: 0, // pilot gravity × (size / 300) ^ this (0 = every planet pulls pilots the same)
-  planetDrag: 0.99996, // velocity kept per frame: very little drag, so the slow loss of speed makes the galaxy contract
-  planetMaxSpeed: 3, // px per frame (tested defaults: the map shrinks to ~80 % in 10 min; planets pass within 200 px a few times a minute, for 2–6 s)
+  planetDrag: 0.999992, // velocity kept per frame: very little drag, so the slow loss of speed makes the galaxy contract
+  planetMaxSpeed: 0.6, // px per frame (all galaxy values were slowed 5× on 2 Dec 2026: speeds ÷ 5, forces ÷ 25)
   boxMapPlanetDrag: 0.98, // rectangle and classic maps: planets only drift (no pull to the centre, no circling)
   boxMapPlanetMaxSpeed: 0.2,
-  planetCenterPull: 0.0003, // pull of every planet towards the map centre (px/frame² at 1000 px), the same for all sizes
+  planetCenterPull: 0.000012, // pull of every planet towards the map centre (px/frame² at 1000 px), the same for all sizes
   planetCenterPullPower: 0.5, // the pull grows with distance ^ this (1 = like a spring)
   planetOrbitSpeed: 0.85, // planets start moving sideways at this share of the speed that would keep them circling the centre
   // ---- nebulae: clouds where ships fly slowly and ships can't see other ships inside or behind them
