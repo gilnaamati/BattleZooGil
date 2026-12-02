@@ -30,6 +30,10 @@ export const GAME = {
   commonPlanetsPerPlayer: 0.75,
   commonSpotsBase: 15, // building spots in the common area
   commonSpotsPerPlayer: 6,
+  centerPlanetDensity: 1, // neutral planets per million px² filling the middle, inside the ring of territories (0 = none)
+  centerFillRadius: 0.9, // the middle reaches this share of the way out to the territories' centres
+  centerSpotsMin: 8, // building spots of each middle planet
+  centerSpotsMax: 16,
   planetJitterMin: 250, // every planet is then moved a random distance in a random direction (organic look)
   planetJitterMax: 900,
   mapEdgeMargin: 1000, // the round map encloses the farthest planet plus this margin

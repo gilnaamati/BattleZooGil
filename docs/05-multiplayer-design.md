@@ -84,6 +84,9 @@ Region: one EU server is fine to start.
 - **AI styles and player aura** (2 Dec): room info carries each AI's style label (`st`), drawn only in spectator
   view; ship snapshots carry an aura flag (index 9). See 09-ai-styles.md.
 
+- **Filled middle** (2 Dec): circular maps add neutral planets inside the ring of territories by area (`centerPlanetDensity`
+  1 per million px², `centerFillRadius` 0.9, 8–16 spots each). For 2 / 4 / 6 / 8 players that is about 1 / 2 / 6 / 13 extra planets.
+
 ## Not yet (next steps)
 - **Client-side prediction** for your own pilot/ship (currently input → screen ≈ RTT + 117 ms). Biggest
   feel improvement for players far from the server.

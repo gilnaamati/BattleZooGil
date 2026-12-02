@@ -327,3 +327,17 @@ Average match length 3.7 min; 102 of 120 won by the planet share.
 | Technology | 3 |
 
 10 games were won by the planet share, 26 by the time limit.
+
+### Filled middle (2 Dec 2026)
+Circular maps now fill the middle with neutral planets. A first run of 24 free-for-alls (set 2, flexibility on) gave:
+
+| Style | Wins |
+|---|---|
+| Saboteur | 9 |
+| Leader | 6 |
+| Technology | 4 |
+| Aggressive | 2 |
+| Land-grabber | 2 |
+| Economy | 1 |
+
+Bird bombers reach the contested middle easily. Re-check, and retune set 2 if it holds up.

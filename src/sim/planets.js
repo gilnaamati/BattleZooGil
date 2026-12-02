@@ -32,6 +32,7 @@ export class Planet {
     this.rotSpeed = (rng.random(2) - 1) * g.planetRotationMax;
     this.dx = 0; this.dy = 0; this.dAngle = 0; // movement during the last frame (pilots ride along)
     this.territory = 0; // circular maps: player number whose starting territory this planet is in (0 = common)
+    this.center = false; // circular maps: one of the neutral planets filling the middle
   }
 }
 
@@ -376,6 +377,19 @@ function createCircularMap(rng, nextId, n, cfg) {
   if (kCommon > 0 && commonSpots > 0) {
     placePlanets(rng, nextId, g, map, splitInto(rng, commonSpots, kCommon, g),
       (R) => inDisc(R, 0, 0, Rc + r * 0.4), (x, y, s) => !insideTerritory(x, y, s / 2), 0);
+  }
+
+  // fill the middle: the space inside the ring of territories gets neutral planets by area
+  if (n > 1 && g.centerPlanetDensity > 0) {
+    const R = Rc * g.centerFillRadius;
+    const free = (x, y, s) => pdist(x, y, 0, 0) + s / 2 <= R && !insideTerritory(x, y, s / 2 + g.playerCircleGap / 2);
+    let inside = 0;
+    for (let i = 0; i < 400; i++) { const c = inDisc(rng, 0, 0, R); if (free(c.x, c.y, 0)) inside++; }
+    const area = Math.PI * R * R * (inside / 400);
+    const k = Math.round((g.centerPlanetDensity * area) / 1e6);
+    const spots = [];
+    for (let i = 0; i < k; i++) spots.push(randInt(rng, g.centerSpotsMin, Math.max(g.centerSpotsMin, g.centerSpotsMax)));
+    for (const c of placePlanets(rng, nextId, g, map, spots, (rr) => inDisc(rr, 0, 0, R), free, 0)) c.center = true;
   }
 
   // organic look: shift everything randomly, then make spacing legal again
