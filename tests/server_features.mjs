@@ -40,6 +40,17 @@ ok(host.last.map && host.last.map.planets.length === nBefore + 5 && host.last.ma
 ok(host.last.s.mv > mvBefore && host.last.s.pl.length === 3, 'snapshots carry the new map version and 3 pilots');
 host.send({ t: 'addAI', level: 'medium' }); await sleep(500);
 ok(host.last.room.players.length === 4 && host.last.s.pl.length === 4, 'host adds an AI mid-game');
+// the host starts a NEW room while the old match is still running: only the new match may reach him
+const oldFrame = host.last.s.f;
+host.send({ t: 'create' }); await sleep(200);
+host.send({ t: 'addAI', level: 'easy' }); await sleep(150);
+host.send({ t: 'start', params: {} }); await sleep(400);
+const frames = [];
+host.ws.addEventListener('message', (e) => { const m = JSON.parse(e.data); if (m.t === 's') frames.push(m.f); });
+await sleep(1500);
+const mono = frames.every((f, i) => i === 0 || f > frames[i - 1]);
+ok(frames.length > 10 && mono && Math.max(...frames) < oldFrame, `after starting a new room only its snapshots arrive (${frames.length} snapshots, frames ${frames[0]}..${frames[frames.length - 1]}, old match was at ${oldFrame})`);
+ok(late.last.room.players.every((p) => p.name !== 'Gil'), 'the old room no longer lists the host');
 srv.kill();
 console.log(fail ? fail + ' FAILED' : 'ALL PASSED');
 process.exit(fail ? 1 : 0);

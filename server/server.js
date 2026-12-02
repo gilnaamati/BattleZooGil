@@ -130,7 +130,7 @@ class Room {
 
   broadcast(msg) {
     const s = JSON.stringify(msg);
-    for (const m of this.members) m.conn?.send(s);
+    for (const m of this.members) if (m.room === this) m.conn?.send(s);
   }
 
   add(c) {
@@ -141,6 +141,18 @@ class Room {
     this.broadcast(this.info());
   }
 
+  /** the player leaves for good (Leave button, or creating / joining another room) */
+  leave(c) {
+    this.members = this.members.filter((m) => m !== c);
+    if (c.room === this) c.room = null;
+    if (this.hostId === c.id) {
+      const next = this.members.find((m) => m.conn) || this.members[0];
+      if (next) this.hostId = next.id;
+    }
+    this.broadcast(this.info());
+  }
+
+  /** the connection dropped: during a match the seat is kept so the player can reconnect */
   remove(c) {
     if (this.state === 'playing') {
       // keep the seat so the player can reconnect; their pilot just idles
@@ -208,7 +220,7 @@ class Room {
     this.tick++;
     if (this.tick % SNAPSHOT_EVERY === 0 || w.winner) {
       for (const m of this.members) {
-        if (!m.conn) { m.events = []; continue; }
+        if (!m.conn || m.room !== this) { m.events = []; continue; }
         if (m.conn.backlog > 256 * 1024) continue; // slow connection: skip a snapshot, keep events
         m.conn.send(JSON.stringify(encodeSnapshot(w, m.team, m.events, m.view)));
         m.events = [];
@@ -288,7 +300,7 @@ attachWebSocket(http, '/ws', (conn) => {
         break;
       }
       case 'create': {
-        if (room) room.remove(c);
+        if (room) room.leave(c); // leave the old room for good, or its match would keep sending us snapshots
         const r = new Room(newCode(), c);
         rooms.set(r.code, r);
         r.add(c);
@@ -299,7 +311,7 @@ attachWebSocket(http, '/ws', (conn) => {
         const r = rooms.get(String(msg.code || '').toUpperCase().trim());
         if (!r) { conn.send(JSON.stringify({ t: 'error', msg: 'No room with that code.' })); break; }
         if (r.members.length >= GAME.maxPlayers && !r.members.includes(c)) { conn.send(JSON.stringify({ t: 'error', msg: 'Room is full (8 players).' })); break; }
-        if (room && room !== r) room.remove(c);
+        if (room && room !== r) room.leave(c);
         if (r.state === 'playing' && !r.members.includes(c)) {
           const err = r.joinRunning(c);
           if (err) conn.send(JSON.stringify({ t: 'error', msg: err }));
@@ -310,10 +322,7 @@ attachWebSocket(http, '/ws', (conn) => {
       }
       case 'leave': {
         if (room) {
-          room.members = room.members.filter((m) => m !== c);
-          c.room = null;
-          if (room.hostId === c.id && room.members[0]) room.hostId = room.members[0].id;
-          room.broadcast(room.info());
+          room.leave(c);
           conn.send(JSON.stringify({ t: 'room', code: null }));
         }
         break;

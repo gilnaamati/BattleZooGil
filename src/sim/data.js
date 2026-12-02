@@ -126,7 +126,7 @@ export const GAME = {
 
 /** @type {BuildingDef[]} in menu order (1..6) */
 export const BUILDINGS = [
-  { name: 'generator', label: 'Power generator', menu: 1, cost: 20, supply: 3, hp: 1000, buildTime: 0, fireRate: 0, buildUnit: null, bullet: null, isGun: false, radarRange: 0, targets: null, explosionSize: 30, explosionTime: 20, sprite: 'spr_house' },
+  { name: 'generator', label: 'Power generator', menu: 1, cost: 30, supply: 3, hp: 1000, buildTime: 0, fireRate: 0, buildUnit: null, bullet: null, isGun: false, radarRange: 0, targets: null, explosionSize: 30, explosionTime: 20, sprite: 'spr_house' },
   { name: 'eye_factory', label: 'Eye fighter factory', menu: 2, cost: 10, supply: -1, hp: 1000, buildTime: 180, fireRate: 0, buildUnit: 'eye_ship', bullet: null, isGun: false, radarRange: 0, targets: null, explosionSize: 30, explosionTime: 20, sprite: 'spr_fly_factory' },
   { name: 'dog_factory', label: 'Dog fighter factory', menu: 3, cost: 40, supply: -4, hp: 1000, buildTime: 500, fireRate: 0, buildUnit: 'dog_ship', bullet: null, isGun: false, radarRange: 0, targets: null, explosionSize: 30, explosionTime: 20, sprite: 'spr_fish_factory' },
   { name: 'turret', label: 'Defense tower', menu: 4, cost: 60, supply: 0, hp: 1000, buildTime: 0, fireRate: 80, buildUnit: null, bullet: 'turret_bullet', isGun: true, radarRange: 800, targets: 'air', explosionSize: 30, explosionTime: 20, sprite: 'spr_elephant' },
