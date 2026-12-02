@@ -87,3 +87,42 @@ Each cell is the percentage of games the row style won against the column style.
    - Each generator costs more than the last.
    - Eyes cost more, or live shorter.
    - Dogs get a bonus against buildings.
+
+## Generator cost 20 → 30 (pays for itself in 10 s instead of 6.7 s) — 2 Dec 2026
+Same AI settings (tuned for cost 20), 12 games per pair, hard, 8-minute limit:
+
+|  | Econ | Aggr | Tech | Lead | Land | Sabo | total (cost 20) |
+|---|---|---|---|---|---|---|---|
+| Economy | – | 100 | 92 | 83 | 58 | 83 | **83 %** (63) |
+| Aggressive | 0 | – | 33 | 50 | 25 | 25 | **27 %** (30) |
+| Technology | 8 | 67 | – | 50 | 25 | 33 | **37 %** (50) |
+| Leader | 17 | 50 | 50 | – | 17 | 58 | **38 %** (45) |
+| Land-grabber | 42 | 75 | 75 | 83 | – | 42 | **63 %** (50) |
+| Saboteur | 17 | 75 | 67 | 42 | 58 | – | **52 %** (62) |
+
+6-player FFA (12 games): Economy 7, Leader 2, Saboteur 2, Aggressive 1, Technology 0, Land-grabber 0.
+Average 1-vs-1 match length about 3.8 min; 148 of 180 won by the planet share, 32 by the time limit.
+
+Average energy income (same style on both sides):
+
+| Generator cost | Style | 30 s | 60 s | 120 s | reaches 50/s after |
+|---|---|---|---|---|---|
+| 20 | Economy | 172 | 198 | 208 | 10 s |
+| 20 | Aggressive | 67 | 104 | 108 | 22 s |
+| 20 | Saboteur | 72 | 91 | 100 | 17 s |
+| 30 | Economy | 119 | 201 | 234 | 18 s |
+| 30 | Aggressive | 44 | 93 | 92 | 33 s |
+| 30 | Saboteur | 58 | 83 | 81 | 26 s |
+
+**What it means:**
+- **The opening is slower** for everyone: about 8–11 s later to reach 50 energy/s.
+- **The difference between styles got bigger, not smaller.**
+  - Economy ends just as rich as before, because it only spends on generators.
+  - Styles that spend on an army end poorer. Each generator now costs more, so after paying factory upkeep
+    their economy is slower to grow back.
+- **Saboteur lost its edge over Economy** (from 67 % to 17 %): Economy has more time to build defences before the
+  birds arrive.
+- **Levers to try next:**
+  - Retune the style settings for the new cost (they were tuned at 20).
+  - Make generators cost more the more you already own.
+  - Cap or slow income in another way.
