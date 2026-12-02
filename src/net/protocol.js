@@ -89,6 +89,7 @@ export function encodeSnapshot(w, team, events, view = null) {
     mv: w.mapVersion,
     pp: w.planets.map((p) => [r0(p.x), r0(p.y), r0(p.angle), p.team]),
     ck: clocksFor(w, team).map((c) => [Math.round(c.p * 1000) / 1000, c.n]),
+    co: w.cfg.buildings.map((b) => w.costOf(team, b)), // what each building costs me now
     cd: w.countdown ? [w.countdown.team, w.countdown.count] : 0,
     tl: w.timeLeft < 0 ? -1 : Math.ceil(w.timeLeft / 60), // match clock in seconds, -1 = no time limit
     ev: events.filter((e) => e.type === 'message' ? e.team === team || e.team === 0 : near(e.x, e.y))

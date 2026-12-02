@@ -26,6 +26,9 @@ export class World {
     this.rng = new Rng(this.seed);
     this._id = 1;
     this.frame = 0;
+    /** @type {Record<number, Record<string, number>>|null} */
+    this.ownedCache = null;
+    this.ownedFrame = -1;
     /** @type {SimEvent[]} events produced during the last step (sounds, explosions, messages) */
     this.events = [];
     const players = Math.max(1, Math.min(g.maxPlayers, opts.players ?? 2));
@@ -288,14 +291,35 @@ export class World {
     return best;
   }
 
+  /** how many live buildings of each type a team owns (recounted when something is built or destroyed) */
+  owned(team) {
+    if (this.ownedFrame !== this.frame || !this.ownedCache) {
+      this.ownedCache = {};
+      for (const s of this.structures) {
+        if (s.dead) continue;
+        const t = (this.ownedCache[s.team] ||= {});
+        t[s.def.name] = (t[s.def.name] || 0) + 1;
+      }
+      this.ownedFrame = this.frame;
+    }
+    return this.ownedCache[team] || {};
+  }
+
+  /** what a building costs this team right now: base cost + costStep for every one it already owns */
+  costOf(team, def) {
+    return def.cost + (def.costStep ? def.costStep * (this.owned(team)[def.name] || 0) : 0);
+  }
+
   // ---------------- actions ----------------
   /** @param {Pilot} pilot @param {import('./data.js').BuildingDef} def */
   buildStructure(pilot, def) {
     const slot = pilot.buildSlot();
     if (!slot) return;
+    const cost = this.costOf(pilot.team, def);
     const s = new Structure(this.nextId(), def, pilot.team, slot.planet, slot.angle, slot.x, slot.y, this.cfg.game);
     this.structures.push(s);
-    pilot.res -= def.cost;
+    this.ownedFrame = -1; // recount
+    pilot.res -= cost;
     this.stats[pilot.team].buildingsBuilt++;
     this.emit({ type: 'sound', name: 'build', x: s.x, y: s.y });
   }
@@ -366,6 +390,7 @@ export class World {
   killStructure(s) {
     if (s.dead) return;
     s.dead = true;
+    this.ownedFrame = -1; // recount
     this.stats[s.team].buildingsLost++;
     this.emit({ type: 'explosion', x: s.x, y: s.y, size: s.def.explosionSize * 2, life: s.def.explosionTime * 2 });
     this.emit({ type: 'sound', name: 'explode' + (1 + Math.floor(this.rng.random(3))), x: s.x, y: s.y });

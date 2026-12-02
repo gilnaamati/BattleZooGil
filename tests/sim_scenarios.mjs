@@ -152,6 +152,16 @@ for (const reset of [true, false]) {
   ok(shots === 22, `aura: +10 % fire rate (${shots} reloads in the time of 20)`);
 }
 
+// 9e. generators get dearer the more you own (costStep)
+{
+  const ww = new World({ seed: 38 });
+  const gen = ww.cfg.buildings.find((b) => b.name === 'generator');
+  const c0 = ww.costOf(1, gen);
+  for (let k = 0; k < 3; k++) ww.structures.push(new Structure(ww.nextId(), gen, 1, ww.planets[0], k * 30, ww.planets[0].x, ww.planets[0].y, ww.cfg.game));
+  ww.step([mk(), mk()]);
+  ok(c0 === gen.cost && ww.costOf(1, gen) === gen.cost + 3 * gen.costStep && ww.costOf(2, gen) === gen.cost, `generator cost ${c0} -> ${ww.costOf(1, gen)} after owning 3 (the other player still pays ${ww.costOf(2, gen)})`);
+}
+
 // 9c. time limit: most planets wins when time runs out; a tie plays on (overtime)
 {
   const cfg = makeConfig({ game: { winByShare: false, winByTime: true, timeLimitMinutes: 0.05 } }); // 3 s

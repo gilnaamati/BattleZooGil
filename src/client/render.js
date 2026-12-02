@@ -369,8 +369,10 @@ function drawDashboard(ctx, vm) {
   drawSprite(ctx, 'spr_gui', 0, 0, 0);
   vm.cfg.buildings.forEach((b, i) => {
     const y = 780 + i * 46;
-    text(ctx, String(b.cost), 262, y, 13, '#fff', 'right');
-    text(ctx, String(b.cost), 1660, y, 13, '#fff', 'left');
+    // costs can differ per player (generators get dearer the more you own)
+    const p1 = vm.pilots.find((p) => p.team === 1), p2 = vm.pilots.find((p) => p.team === 2);
+    text(ctx, String(p1?.costs?.[i] ?? b.cost), 262, y, 13, '#fff', 'right');
+    text(ctx, String(p2?.costs?.[i] ?? b.cost), 1660, y, 13, '#fff', 'left');
     const up = i === 0 ? '+' + b.supply : String(Math.abs(b.supply));
     const c = i === 0 ? UI_GREEN : UI_RED;
     text(ctx, up, 262, y + 18, 13, c, 'right');
@@ -512,7 +514,7 @@ function keyActions(vm, mine) {
     const cur = B[mine.selected - 1];
     let x;
     if (mine.ghost) x = `build ${short(cur)}`;
-    else if (mine.res < cur.cost) x = `build — need ${cur.cost} energy`;
+    else if (mine.res < (mine.costs?.[mine.selected - 1] ?? cur.cost)) x = `build — need ${mine.costs?.[mine.selected - 1] ?? cur.cost} energy`;
     else x = 'build — no room here, walk on';
     return { up: 'scroll building selection up', down: 'scroll building selection down', left: 'walk left', right: 'walk right', x, z: 'jump' };
   }
@@ -640,7 +642,8 @@ export function renderOnline(ctx, vm, me, extra = {}) {
     const i = menu - 1, b = vm.cfg.buildings[i];
     const y = menuTop + row * (rowH + 4);
     const sel = mine.selected === menu;
-    const afford = mine.res >= b.cost;
+    const cost = mine.costs?.[i] ?? b.cost; // generators get dearer the more you own
+    const afford = mine.res >= cost;
     const clock = mine.clocks?.[i];
     const secs = cycleSeconds(b);
     panel(ctx, mx, y, mw, rowH, sel ? 0.9 : 0.72);
@@ -661,7 +664,7 @@ export function renderOnline(ctx, vm, me, extra = {}) {
     unit(ctx, b.sprite, me, mx + 30, cy + 22, 0.62, 0.62, 90, afford ? 1 : 0.4);
     const nx = mx + 62;
     let ly = y + 54;
-    let x = textW(ctx, `-${b.cost}`, nx, ly, 15, afford ? '#fff' : '#ff6b6b');
+    let x = textW(ctx, `-${cost}`, nx, ly, 15, afford ? '#fff' : '#ff6b6b');
     bolt(ctx, x + 3, ly + 1, 13, '#ffd21e');
     ly += 22;
     if (b.supply) {

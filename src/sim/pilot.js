@@ -230,7 +230,7 @@ export class Pilot {
   /** dig_legal_check */
   canBuild(world) {
     if (this.state !== 'on_planet' || !this.pusher || this.ship) return false;
-    if (this.res < this.building.cost) return false;
+    if (this.res < world.costOf(this.team, this.building)) return false;
     for (const s of world.structures) {
       if (pdist(this.x, this.y, s.x, s.y) <= this.g.structureRadius) return false;
     }

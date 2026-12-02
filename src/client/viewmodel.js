@@ -9,7 +9,7 @@ import { COUCH_MENU_ORDER } from '../sim/data.js';
  * @typedef {{team:number,name?:string,x:number,y:number,imageAngle:number,facing:number,anim:string,animFrame:number,
  *   state:string,onShip:boolean,res:number,resMax:number,resRate:number,resSupply:number,resUsage:number,
  *   prodState:number,planets:number,selected:number,ghost:{x:number,y:number,angle:number}|null,
- *   ship?:{name:string,hp:number}|null, clocks?:{p:number,n:number}[], jetpack?:number}} VPilot
+ *   ship?:{name:string,hp:number}|null, clocks?:{p:number,n:number}[], jetpack?:number, costs?:number[]}} VPilot
  * @typedef {{id:number,def:any,team:number,x:number,y:number,angle:number,hp:number,pilotTeam:number,loaded:number,aura?:boolean}} VShip
  * @typedef {{def:any,team:number,x:number,y:number,angle:number,hp:number,active:boolean,gunDir:number}} VStructure
  * @typedef {{def:any,team:number,x:number,y:number,direction:number,wiggle:number}} VProjectile
@@ -31,6 +31,7 @@ export function fromWorld(w) {
       resUsage: p.resUsage, prodState: p.prodState, planets: p.planets, selected: p.selected, ghost: w.ghostFor(p),
       ship: p.ship ? { name: p.ship.def.name, hp: p.ship.hp } : null,
       clocks: clocksFor(w, p.team),
+      costs: w.cfg.buildings.map((b) => w.costOf(p.team, b)),
       jetpack: p.jetpack ? p.jetpackDir : -1,
     })),
     ships: w.ships.map((s) => ({ id: s.id, def: s.def, team: s.team, x: s.x, y: s.y, angle: s.angle, hp: s.hp,

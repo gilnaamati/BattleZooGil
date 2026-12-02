@@ -166,7 +166,7 @@ export class NetClient {
     this.offset = Number.isNaN(this.offset) ? sample : this.offset + (sample - this.offset) * 0.05;
     if (sample > this.offset) this.offset += (sample - this.offset) * 0.3; // snapshots arriving "early" pull the clock forward faster
     const byId = (arr) => { const o = new Map(); for (const e of arr) o.set(e[0], e); return o; };
-    this.snaps.push({ f: m.f, pl: m.pl, sh: byId(m.sh), st: m.st, pr: byId(m.pr), mm: m.mm, pp: m.pp || [], cd: m.cd, ck: m.ck || [], tl: m.tl ?? -1 });
+    this.snaps.push({ f: m.f, pl: m.pl, sh: byId(m.sh), st: m.st, pr: byId(m.pr), mm: m.mm, pp: m.pp || [], cd: m.cd, ck: m.ck || [], tl: m.tl ?? -1, co: m.co || null });
     while (this.snaps.length > 30) this.snaps.shift();
     for (const e of m.ev) this.pendingEvents.push({ f: m.f, e });
   }
@@ -213,6 +213,7 @@ export class NetClient {
         selected: q[16], ghost: g ? { x: g[0], y: g[1], angle: g[2] } : null,
         ship: shipRow ? { name: SHIP_TYPES[shipRow[1]], hp: shipRow[6] } : null,
         clocks: q[0] === this.team ? clockLerp(a.ck, b.ck, t) : undefined,
+        costs: q[0] === this.team && b.co ? b.co : undefined,
         jetpack: q[18] ?? -1,
       };
     });

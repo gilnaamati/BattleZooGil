@@ -126,3 +126,54 @@ Average energy income (same style on both sides):
   - Retune the style settings for the new cost (they were tuned at 20).
   - Make generators cost more the more you already own.
   - Cap or slow income in another way.
+
+## Rising generator cost + 25 % fewer building spots — 2 Dec 2026 (current defaults)
+- **Generators:** cost 20, plus 1 for every generator you already own (`costStep` in the Buildings table; a generator
+  that is destroyed makes the next one cheaper again). Generator 41 costs 60 and pays for itself in 20 s.
+- **Building spots:** 78 per player instead of 104. The common area has 15 + 6 per player.
+- **Same AI settings** as before (tuned for the old rules).
+
+| | Econ | Aggr | Tech | Lead | Land | Sabo | total | (flat 20) | (flat 30) |
+|---|---|---|---|---|---|---|---|---|---|
+| Economy | – | 83 | 75 | 67 | 75 | 58 | **72 %** | 63 | 83 |
+| Aggressive | 17 | – | 33 | 25 | 42 | 17 | **27 %** | 30 | 27 |
+| Technology | 25 | 67 | – | 83 | 17 | 67 | **52 %** | 50 | 37 |
+| Leader | 33 | 75 | 17 | – | 25 | 58 | **42 %** | 45 | 38 |
+| Land-grabber | 25 | 58 | 83 | 75 | – | 50 | **58 %** | 50 | 63 |
+| Saboteur | 42 | 83 | 33 | 42 | 50 | – | **50 %** | 62 | 52 |
+
+**How games end:**
+- 1-vs-1: 138 of 180 won by the planet share, 42 by the time limit. Average length 4.2 min (was 3.8 at flat 30).
+- 6-player FFA (12 games, 10 min): every game went to the time limit.
+
+| Style | FFA wins |
+|---|---|
+| Saboteur | 4 |
+| Technology | 3 |
+| Economy | 2 |
+| Leader | 2 |
+| Aggressive | 1 |
+| Land-grabber | 0 |
+
+At flat 20 it was Economy 4, Saboteur 4; at flat 30, Economy 7.
+
+Average energy income (same style on both sides, no early win):
+
+| Rules | Style | 30 s | 60 s | 120 s | 240 s | reaches 50/s |
+|---|---|---|---|---|---|---|
+| before (20 flat, 104 spots) | Economy | 166 | 184 | 161 | 233 | 11 s |
+| | Aggressive | 66 | 104 | 126 | 193 | 23 s |
+| | Saboteur | 69 | 86 | 102 | 177 | 18 s |
+| now (20 + 1 each, 78 spots) | Economy | 98 | 143 | 117 | 137 | 17 s |
+| | Aggressive | 47 | 79 | 95 | 111 | 34 s |
+| | Saboteur | 53 | 69 | 66 | 107 | 28 s |
+
+**What changed:**
+- **Income has a ceiling now.** At 4 minutes it is about 40 % lower for every style (Economy 233 → 137).
+  Spending on the army matters more than out-building the opponent.
+- **Free-for-alls are much more open.** Five different styles won, and nobody reached 65 % in 10 minutes.
+- **Economy is still the best 1-vs-1 style (72 %), but less dominant than at flat 30.** Saboteur is back to
+  42 % against it.
+- **Aggressive is still the weakest (27 %).** Eyes still beat dogs on cost, so this is a unit-balance question,
+  not an economy one.
+- **The AI settings were tuned for the old rules.** A retune at these rules is the obvious next step.

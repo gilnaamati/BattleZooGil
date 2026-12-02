@@ -228,7 +228,7 @@ export class AIPlayer {
         const slotAngle = P.angle + plan.slot * P.buildingArc;
         const d = angleDiff(pdir(P.x, P.y, me.x, me.y), slotAngle);
         const tolerance = P.buildingArc * 0.3;
-        const cost = world.cfg.buildings[plan.menu - 1].cost;
+        const cost = world.costOf(this.team, world.cfg.buildings[plan.menu - 1]);
         const waitSecs = me.res >= cost ? 0 : (cost - me.res) / Math.max(0.1, me.resRate);
         if (waitSecs > 1.5) {
           // energy is far away: don't stand at the slot, run back and forth around it
@@ -534,7 +534,7 @@ export class AIPlayer {
     const eye = world.cfg.buildings.find((b) => b.name === 'eye_factory');
     const spare = me.resRate;
     const useTurret = turret && this.rng.random(D.defEye + D.defTurret) >= D.defEye;
-    if (useTurret && me.res + spare * 3 >= turret.cost) return turret.menu;
+    if (useTurret && me.res + spare * 3 >= world.costOf(this.team, turret)) return turret.menu;
     if (eye && spare + eye.supply >= 0) return eye.menu;
     return turret ? turret.menu : 0;
   }
