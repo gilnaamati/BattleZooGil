@@ -466,6 +466,18 @@ export class AIPlayer {
     }
     if (free.length) {
       const menu = gensFirst ? this.menuOf(world, 'generator') : this.chooseBuilding(world, me, P, sv);
+      // attack factories belong where their ships reach the enemy: go forward first (Aggressive, Saboteur)
+      const def = world.cfg.buildings[menu - 1];
+      if (def && def.buildUnit && def.name !== 'eye_factory' && D.forwardArmy > 0) {
+        const reach = (world.cfg.ships[def.buildUnit]?.radarRange || 3000) * 0.8;
+        if (this.enemyDist(world, P.x, P.y) > reach && this.roll(D.forwardArmy)) {
+          const T = this.expansionTarget(world, me, P, sv, false, false, true);
+          if (T && this.enemyDist(world, T.x, T.y) < this.enemyDist(world, P.x, P.y) - 300) {
+            this.plan = { kind: 'expand', from: P, target: T, launched: false };
+            return;
+          }
+        }
+      }
       if (menu) { this.planBuild(world, me, P, free, menu); return; }
     }
     this.plan = { kind: 'wait' };
@@ -499,14 +511,14 @@ export class AIPlayer {
    * Where to go next. capped: only own planets with room, or one frontier planet (Technology / Leader).
    * safe: running away from an attack (prefer planets far from the enemy).
    */
-  expansionTarget(world, me, P, sv, capped, safe = false) {
+  expansionTarget(world, me, P, sv, capped, safe = false, forward = false) {
     const D = this.dials;
     const g = world.cfg.game;
     const late = g.winByTime && world.timeLeft >= 0 && world.timeLeft < world.timeLimitFrames * 0.3;
     const stealing = D.steal > 0 && (late || !world.planets.some((T) => T.team === 0 && this.info(sv, T).total < T.maxBuilding));
     const eHere = this.enemyDist(world, P.x, P.y);
     // push towards the enemy while the economy is healthy, consolidate in safer places while it is not
-    const frontier = me.resRate >= D.ecoSpare ? D.frontier : D.frontier * 0.2;
+    const frontier = forward ? 1.5 : me.resRate >= D.ecoSpare ? D.frontier : D.frontier * 0.2;
     let best = null, bs = Infinity;
     for (const T of world.planets) {
       if (T === P) continue;

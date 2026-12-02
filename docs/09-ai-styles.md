@@ -31,8 +31,8 @@
 | Style | Plays like |
 |---|---|
 | Economy | Generators first (surplus 40/s). Stays near home and fills every planet. Defends attacked planets with eyes and towers. Army only from 5 planets on: dogs, then birds, then abominations. |
-| Aggressive | Pushes towards its target while its economy is healthy; when the economy is weak it falls back and builds generators somewhere safe. Puts 2 generators on each new planet, gets the first dog factory out early, and builds no eyes except as defence. Birds only once it has 3 dog factories. Often leaves an attacked planet instead of holding it. |
-| Technology | Up to 4 well-defended planets (lots of eyes and towers), then frontier planets with eyes and a few birds. Saves up for abominations. |
+| Aggressive | Pushes towards its target while its economy is healthy; when the economy is weak it falls back and builds generators somewhere safe. Puts 2 generators on each new planet and gets the first dog factory out early. Builds its dog and bird factories within reach of the enemy (ships only attack what comes into their radar). Protects those forward factories with a couple of eye factories, but builds no other eyes. Leads a dog pack in a ship half the times it could. |
+| Technology | Up to 5 well-defended planets (lots of eyes and towers), then frontier planets with eyes and a few birds. Saves up for abominations. |
 | Leader | Small defended base. Once 8 dogs/birds are around, it jumps off, calls a ship (holding Up), flies it at the head of the army to the target's weakest planet, ejects over it, fortifies it with eye factories, then goes home. |
 | Land-grabber | 2 generators per planet, then moves on. Plays for the win conditions; late in the match (or when no free planets are left) it takes weakly held enemy planets. |
 | Saboteur | Bird bombers early (they only hit buildings), so it goes after enemy economies. Defends moderately. |
@@ -177,3 +177,62 @@ Average energy income (same style on both sides, no early win):
 - **Aggressive is still the weakest (27 %).** Eyes still beat dogs on cost, so this is a unit-balance question,
   not an economy one.
 - **The AI settings were tuned for the old rules.** A retune at these rules is the obvious next step.
+
+## Retuned for the new rules — 2 Dec 2026 (current defaults)
+Tuned in rounds of 8–12 games per pair. What changed in `AI_STYLES`:
+- **New `forwardArmy` setting.** The chance to first move towards the enemy before building a dog, bird or abomination factory, so
+  those ships can reach the enemy. Before this, early dogs patrolled at home and never hurt anyone.
+  It is set to Aggressive 0.5, Saboteur 0.7, Technology 0.3 and 0 for the others.
+- **Aggressive:**
+  - Its forward factories get 2 eye factories to protect them (`frontierEyes`).
+  - Readier to defend.
+  - Leads a dog pack in a ship (`raid` 0.5).
+  - Birds come sooner.
+  - Slightly stronger economy (surplus 30).
+- **Economy:**
+  - Fewer extra generators once it reaches its target (0.25).
+  - Army only from 6 planets on.
+  - Abominations from +70/s surplus.
+  - Defends an attacked planet 80 % of the time instead of always.
+- **Technology:**
+  - Up to 5 planets (fewer spots per planet now).
+  - Slightly fewer eyes.
+  - Smaller defence target.
+- **Leader:**
+  - Up to 6 planets.
+  - Raids from 7 dogs/birds.
+  - A bit more economy first.
+
+| | Econ | Aggr | Tech | Lead | Land | Sabo | total | (before retune) |
+|---|---|---|---|---|---|---|---|---|
+| Economy | – | 58 | 58 | 58 | 42 | 25 | **48 %** | 72 |
+| Aggressive | 42 | – | 25 | 58 | 58 | 42 | **45 %** | 27 |
+| Technology | 42 | 75 | – | 67 | 58 | 58 | **60 %** | 52 |
+| Leader | 42 | 42 | 33 | – | 58 | 50 | **45 %** | 42 |
+| Land-grabber | 58 | 42 | 42 | 42 | – | 58 | **48 %** | 58 |
+| Saboteur | 75 | 58 | 42 | 50 | 42 | – | **53 %** | 50 |
+
+12 games per pair, hard, 8-minute limit.
+
+**How games end:**
+- 1-vs-1: 132 won by the planet share, 48 by the time limit. Average length 4.6 min.
+- 6-player FFA (12 games, 10 min): 11 went to the time limit.
+
+| Style | FFA wins |
+|---|---|
+| Economy | 5 |
+| Aggressive | 2 |
+| Leader | 2 |
+| Technology | 1 |
+| Land-grabber | 1 |
+| Saboteur | 1 |
+
+**What it means:**
+- **1-vs-1 is now balanced.** Every style wins 45–60 %, against 27–72 % before the retune.
+- **Counters still exist:**
+  - Saboteur beats Economy 75 %.
+  - Technology beats Aggressive 75 %.
+- **Free-for-all:** every style won at least once. Economy wins most often, because in a crowd the others fight each other
+  while it grows — the natural strength of a greedy style.
+- **Leader raids:** 165 started, 119 picked up by a ship, 53 ejected over the target.
+- **Never standing still:** AIs stood still on a planet only 1–2 % of the time.

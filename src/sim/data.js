@@ -198,32 +198,34 @@ export const ONLINE_MENU_ORDER = menuOrderFor(BUILDINGS);
  *   steal         late in the match, go for weakly held enemy planets (Land-grabber)
  *   frontierEyes  eye factories wanted on a frontier planet before other buildings there
  *   spread        chance to move on even while the economy is below target (Land-grabber)
+ *   forwardArmy   chance to first move towards the enemy before building a dog / bird / abomination factory, so its
+ *                 ships reach the enemy (they only attack what comes within their radar)
  */
 export const AI_STYLES = {
-  economy: { ecoSpare: 40, genAbove: 0.4, fill: 1, expand: 0.15, maxPlanets: 99, frontier: 0, neutral: 1.6, armyPlanets: 5,
-    eye: 1, dog: 3, turret: 0.6, bird: 2, octo: 1, birdSpare: 18, birdDogs: 2, octoSpare: 60, octoPlanets: 6,
-    defMin: 2, defEye: 2, defTurret: 1, hold: 1, firstDog: 0, gensPerPlanet: 0, jetReserve: 70, raid: 0, raidSize: 6,
-    saveOcto: 0, steal: 0, frontierEyes: 0, spread: 0 },
-  aggressive: { ecoSpare: 30, genAbove: 0.4, fill: 0.8, expand: 0.7, maxPlanets: 99, frontier: 0.9, neutral: 1, armyPlanets: 1,
-    eye: 0, dog: 6, turret: 0.3, bird: 2, octo: 0, birdSpare: 16, birdDogs: 3, octoSpare: 999, octoPlanets: 99,
-    defMin: 2, defEye: 2, defTurret: 1, hold: 0.5, firstDog: 1, gensPerPlanet: 2, jetReserve: 20, raid: 0, raidSize: 6,
-    saveOcto: 0, steal: 0, frontierEyes: 0, spread: 0 },
-  technology: { ecoSpare: 30, genAbove: 0.35, fill: 1, expand: 0.2, maxPlanets: 4, frontier: 0.4, neutral: 1.3, armyPlanets: 2,
-    eye: 3, dog: 0, turret: 2, bird: 1, octo: 3, birdSpare: 14, birdDogs: 0, octoSpare: 42, octoPlanets: 3,
-    defMin: 4, defEye: 3, defTurret: 2, hold: 1, firstDog: 0, gensPerPlanet: 0, jetReserve: 50, raid: 0, raidSize: 6,
-    saveOcto: 1, steal: 0, frontierEyes: 3, spread: 0 },
-  leader: { ecoSpare: 30, genAbove: 0.35, fill: 0.8, expand: 0.2, maxPlanets: 4, frontier: 0.2, neutral: 1.3, armyPlanets: 1,
+  economy: { ecoSpare: 40, genAbove: 0.25, fill: 1, expand: 0.12, maxPlanets: 99, frontier: 0, neutral: 1.6, armyPlanets: 6,
+    eye: 1, dog: 3, turret: 0.6, bird: 2, octo: 1, birdSpare: 18, birdDogs: 2, octoSpare: 70, octoPlanets: 6,
+    defMin: 2, defEye: 2, defTurret: 1, hold: 0.8, firstDog: 0, gensPerPlanet: 0, jetReserve: 70, raid: 0, raidSize: 6,
+    saveOcto: 0, steal: 0, frontierEyes: 0, spread: 0, forwardArmy: 0 },
+  aggressive: { ecoSpare: 30, genAbove: 0.4, fill: 0.9, expand: 0.7, maxPlanets: 99, frontier: 0.8, neutral: 1, armyPlanets: 1,
+    eye: 0, dog: 5, turret: 0.3, bird: 3, octo: 0, birdSpare: 12, birdDogs: 2, octoSpare: 999, octoPlanets: 99,
+    defMin: 3, defEye: 2, defTurret: 2, hold: 0.8, firstDog: 1, gensPerPlanet: 2, jetReserve: 20, raid: 0.5, raidSize: 5,
+    saveOcto: 0, steal: 0, frontierEyes: 2, spread: 0, forwardArmy: 0.5 },
+  technology: { ecoSpare: 30, genAbove: 0.35, fill: 1, expand: 0.2, maxPlanets: 5, frontier: 0.4, neutral: 1.3, armyPlanets: 2,
+    eye: 2.5, dog: 0, turret: 2, bird: 1, octo: 3, birdSpare: 14, birdDogs: 0, octoSpare: 42, octoPlanets: 3,
+    defMin: 3, defEye: 3, defTurret: 2, hold: 1, firstDog: 0, gensPerPlanet: 0, jetReserve: 50, raid: 0, raidSize: 6,
+    saveOcto: 1, steal: 0, frontierEyes: 3, spread: 0, forwardArmy: 0.3 },
+  leader: { ecoSpare: 30, genAbove: 0.4, fill: 0.8, expand: 0.2, maxPlanets: 6, frontier: 0.2, neutral: 1.3, armyPlanets: 1,
     eye: 1, dog: 3, turret: 1, bird: 2, octo: 0, birdSpare: 12, birdDogs: 1, octoSpare: 999, octoPlanets: 99,
-    defMin: 2, defEye: 1, defTurret: 1, hold: 1, firstDog: 0.5, gensPerPlanet: 0, jetReserve: 30, raid: 1, raidSize: 8,
-    saveOcto: 0, steal: 0, frontierEyes: 4, spread: 0 },
+    defMin: 2, defEye: 1, defTurret: 1, hold: 1, firstDog: 0.5, gensPerPlanet: 0, jetReserve: 30, raid: 1, raidSize: 7,
+    saveOcto: 0, steal: 0, frontierEyes: 3, spread: 0, forwardArmy: 0 },
   landgrab: { ecoSpare: 30, genAbove: 0.5, fill: 0.15, expand: 0.9, maxPlanets: 99, frontier: 0, neutral: 3, armyPlanets: 3,
     eye: 3, dog: 1.5, turret: 2, bird: 0.5, octo: 0, birdSpare: 16, birdDogs: 2, octoSpare: 999, octoPlanets: 99,
     defMin: 3, defEye: 1, defTurret: 1, hold: 1, firstDog: 0, gensPerPlanet: 2, jetReserve: 15, raid: 0, raidSize: 6,
-    saveOcto: 0, steal: 1, frontierEyes: 0, spread: 0.3 },
+    saveOcto: 0, steal: 1, frontierEyes: 0, spread: 0.3, forwardArmy: 0 },
   saboteur: { ecoSpare: 30, genAbove: 0.3, fill: 0.6, expand: 0.3, maxPlanets: 99, frontier: 0.5, neutral: 1.2, armyPlanets: 1,
     eye: 1.5, dog: 0.5, turret: 1, bird: 3, octo: 0, birdSpare: 14, birdDogs: 0, octoSpare: 999, octoPlanets: 99,
     defMin: 2, defEye: 1, defTurret: 1, hold: 0.8, firstDog: 0, gensPerPlanet: 0, jetReserve: 30, raid: 0, raidSize: 6,
-    saveOcto: 0, steal: 0, frontierEyes: 0, spread: 0 },
+    saveOcto: 0, steal: 0, frontierEyes: 0, spread: 0, forwardArmy: 0.7 },
 };
 export const AI_STYLE_LABELS = { economy: 'Economy', aggressive: 'Aggressive', technology: 'Technology', leader: 'Leader', landgrab: 'Land-grabber', saboteur: 'Saboteur' };
 
