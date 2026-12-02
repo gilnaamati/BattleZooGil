@@ -2,6 +2,7 @@
 // Online client: WebSocket connection, lobby state, and snapshot interpolation into a ViewModel.
 import { makeConfig, ONLINE_MENU_ORDER } from '../sim/data.js';
 import { SHIP_TYPES, BULLET_TYPES, ANIMS, STATES, packInput } from '../net/protocol.js';
+import { placeNebulaCircles } from '../sim/nebula.js';
 
 /** @typedef {import('./viewmodel.js').ViewModel} ViewModel */
 
@@ -151,7 +152,7 @@ export class NetClient {
   /** static map data (planet sizes etc.); positions come with every snapshot */
   applyMap(m) {
     this.map = { W: m.W, H: m.H, cornerR: m.cornerR || 0, winNumber: m.winNumber, players: m.players, mv: m.mv,
-      nebulae: (m.nb || []).map(([x, y, r, id]) => ({ x, y, r, id })) };
+      galaxy: !!m.gx, nebulae: (m.nb || []).map(([d, a0, r, id]) => ({ d, a0, r, id, x: 0, y: 0 })) };
     const old = new Map((this.planetsStatic || []).map((p) => [p.id, p]));
     this.planetsStatic = m.planets.map(([id, x, y, size, frame, angle]) => {
       const o = old.get(id);
@@ -182,6 +183,13 @@ export class NetClient {
       this.lastInput = key;
       this.lastInputAt = now;
     }
+  }
+
+  /** nebula circles where the turning galaxy has carried them at (render) frame f */
+  nebulaeAt(f, cfg) {
+    const list = this.map?.nebulae || [];
+    if (list.length) placeNebulaCircles(list, f, this.map.W / 2, this.map.H / 2, cfg.game, this.map.galaxy);
+    return list;
   }
 
   /**
@@ -243,7 +251,7 @@ export class NetClient {
       vm: {
         W: this.map.W, H: this.map.H, players: this.map.players, winNumber: this.map.winNumber,
         cfg, cornerR: this.map.cornerR, menuOrder: this.init.menuOrder || ONLINE_MENU_ORDER,
-        planets: this.planetsStatic, pilots, ships, structures, projectiles, nebulae: this.map.nebulae || [],
+        planets: this.planetsStatic, pilots, ships, structures, projectiles, nebulae: this.nebulaeAt(rf, cfg),
         minimap: b.mm.map((m) => ({ x: m[0] * 20, y: m[1] * 20, team: m[2] })),
         countdown: b.cd ? { team: b.cd[0], count: b.cd[1] } : null,
         timeLeft: b.tl ?? -1,

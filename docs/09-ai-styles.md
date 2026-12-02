@@ -370,3 +370,29 @@ sooner.
 
 Bird bombers only hit buildings, so nebulae don't stop them. Nebulae do stop the eyes and towers that defend against
 them, and the contracted galaxy puts every target within reach. Both tuning sets need a retune for the new map.
+
+### Smaller galaxy, giants, nebula strips (2 Dec 2026, first look, not retuned)
+**1-vs-1** (4 games per pair):
+
+| Style | Win rate |
+|---|---|
+| Land-grabber | 85 % |
+| Technology | 50 % |
+| Economy | 45 % |
+| Aggressive | 45 % |
+| Leader | 40 % |
+| Saboteur | 35 % |
+
+On the smaller map Land-grabber reaches the share win fast. Average match length is 3–4.7 min, and 54 of 60 games were
+won by the planet share.
+
+**FFA** (12 games): all 12 went to the 10-minute limit.
+
+| Style | Wins |
+|---|---|
+| Economy | 4 |
+| Aggressive | 3 |
+| Saboteur | 3 |
+| Leader | 2 |
+| Technology | 0 |
+| Land-grabber | 0 |

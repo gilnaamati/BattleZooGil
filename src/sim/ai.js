@@ -646,6 +646,7 @@ export class AIPlayer {
       const gain = eHere - this.enemyDist(world, T.x, T.y); // > 0: closer to the enemy
       s -= (safe ? -1 : 1) * Math.max(-1500, Math.min(1500, gain)) * (safe ? 0.8 : frontier * 0.8);
       s += i.enemyGuns * 700;
+      s /= 0.6 + T.maxBuilding / 25; // bigger planets are worth more (a giant ~2× as attractive as a normal one)
       if (s < bs) { bs = s; best = T; }
     }
     return best;

@@ -4,6 +4,7 @@
 import { makeConfig } from './data.js';
 import { Rng, pdist, ldx, ldy } from './gm.js';
 import { createMap, expandMap, roundedRectSdf } from './planets.js';
+import { growNebulae, placeNebulaCircles } from './nebula.js';
 import { Pilot, EMPTY_INPUT } from './pilot.js';
 import { Ship } from './ship.js';
 import { Structure } from './structure.js';
@@ -63,8 +64,10 @@ export class World {
     this.stats = {};
     for (let t = 1; t <= players; t++) this.addPilot(t, map.spawns[t - 1]);
     this.clocks[0] = {}; // neutral towers
-    /** @type {{x:number,y:number,r:number,id:number}[]} nebula clouds (each nebula = a few overlapping circles) */
+    /** @type {import('./nebula.js').NebulaCircle[]} nebula strips (chains of circles) */
     this.nebulae = [];
+    /** @type {import('./nebula.js').NebulaBox[]} */
+    this.nebulaBoxes = [];
     this.placeNebulae();
     this.placeNeutralTurrets();
     this.startOrbits(this.planets);
@@ -74,12 +77,14 @@ export class World {
   placeNeutralTurrets() {
     const g = this.cfg.game;
     const def = this.cfg.buildings.find((b) => b.name === 'turret');
-    if (!def || g.neutralTurretShare <= 0) return;
+    if (!def) return;
     // shared planets only (not in anyone's starting territory on round maps), and not close to any start
     const far = this.planets.filter((p) => !p.territory && this.pilots.every((q) => pdist(p.x, p.y, q.x, q.y) - p.size / 2 > g.neutralTurretSafeDistance));
-    for (const p of far) {
-      if (this.rng.random(1) >= g.neutralTurretShare) continue;
-      const n = Math.min(p.maxBuilding, g.neutralTurretsMin + Math.floor(this.rng.random(Math.max(0, g.neutralTurretsMax - g.neutralTurretsMin) + 1)));
+    const count = (lo, hi) => lo + Math.floor(this.rng.random(Math.max(0, hi - lo) + 1));
+    for (const p of this.planets) {
+      // giants are always guarded; other shared planets far from the starts sometimes
+      if (!p.giant && (!far.includes(p) || this.rng.random(1) >= g.neutralTurretShare)) continue;
+      const n = Math.min(p.maxBuilding, p.giant ? count(g.giantTurretsMin, g.giantTurretsMax) : count(g.neutralTurretsMin, g.neutralTurretsMax));
       const first = Math.floor(this.rng.random(p.maxBuilding));
       for (let k = 0; k < n; k++) {
         const slot = (first + Math.round((k * p.maxBuilding) / n)) % p.maxBuilding; // spread around the planet
@@ -90,33 +95,32 @@ export class World {
     }
   }
 
-  /** nebulae: a main cloud plus a few smaller ones around it, inside the map, away from the starts */
+  /** nebula strips winding through the galaxy (see nebula.js) */
   placeNebulae() {
     const g = this.cfg.game;
     const n = Math.max(0, Math.round(g.nebulaeBase + g.nebulaePerPlayer * this.players));
-    const rnd = (a, b) => a + this.rng.random(Math.max(0, b - a));
-    for (let k = 0; k < n; k++) {
-      const R = rnd(g.nebulaRadiusMin, g.nebulaRadiusMax);
-      let x = 0, y = 0;
-      for (let attempt = 0; attempt < 200; attempt++) {
-        x = rnd(R, this.W - R); y = rnd(R, this.H - R);
-        if (this.outsideArena(x, y, -R * 0.5)) continue;
-        if (this.pilots.every((p) => pdist(p.x, p.y, x, y) > R + g.nebulaSafeDistance)) break;
-      }
-      this.nebulae.push({ x, y, r: R, id: k });
-      const extra = 2 + Math.floor(this.rng.random(3));
-      for (let e = 0; e < extra; e++) {
-        const a = this.rng.random(360), dist = rnd(0.4, 0.8) * R;
-        this.nebulae.push({ x: x + ldx(dist, a), y: y + ldy(dist, a), r: rnd(0.45, 0.75) * R, id: k });
-      }
-    }
+    const cx = this.W / 2, cy = this.H / 2;
+    let outer = 0;
+    for (const p of this.planets) outer = Math.max(outer, pdist(p.x, p.y, cx, cy) + p.size / 2);
+    this.nebulae = growNebulae(this.rng, g, this.planets, this.pilots, cx, cy, outer, n);
+    this.updateNebulae();
+  }
+
+  /** move the nebula circles to where the turning galaxy has carried them by now */
+  updateNebulae() {
+    if (!this.nebulae.length) { this.nebulaBoxes = []; return; }
+    this.nebulaBoxes = placeNebulaCircles(this.nebulae, this.frame, this.W / 2, this.H / 2, this.cfg.game, this.galaxy);
   }
 
   /** is (x, y) inside a nebula? */
   inNebula(x, y) {
-    for (const c of this.nebulae) {
-      const dx = x - c.x, dy = y - c.y;
-      if (Math.abs(dx) < c.r && Math.abs(dy) < c.r && dx * dx + dy * dy < c.r * c.r) return true;
+    for (const b of this.nebulaBoxes) {
+      if (x < b.minX || x > b.maxX || y < b.minY || y > b.maxY) continue;
+      for (const c of this.nebulae) {
+        if (c.id !== b.id) continue;
+        const dx = x - c.x, dy = y - c.y;
+        if (dx * dx + dy * dy < c.r * c.r) return true;
+      }
     }
     return false;
   }
@@ -125,12 +129,17 @@ export class World {
   canSee(a, b) {
     if (!this.nebulae.length || !this.cfg.game.nebulaHides) return true;
     if (this.inNebula(a.x, a.y) || this.inNebula(b.x, b.y)) return false;
+    const minX = Math.min(a.x, b.x), maxX = Math.max(a.x, b.x), minY = Math.min(a.y, b.y), maxY = Math.max(a.y, b.y);
     const vx = b.x - a.x, vy = b.y - a.y, len2 = vx * vx + vy * vy || 1;
-    for (const c of this.nebulae) {
-      let t = ((c.x - a.x) * vx + (c.y - a.y) * vy) / len2;
-      t = Math.max(0, Math.min(1, t));
-      const px = a.x + vx * t - c.x, py = a.y + vy * t - c.y;
-      if (px * px + py * py < c.r * c.r) return false;
+    for (const box of this.nebulaBoxes) {
+      if (box.maxX < minX || box.minX > maxX || box.maxY < minY || box.minY > maxY) continue;
+      for (const c of this.nebulae) {
+        if (c.id !== box.id) continue;
+        let t = ((c.x - a.x) * vx + (c.y - a.y) * vy) / len2;
+        t = Math.max(0, Math.min(1, t));
+        const px = a.x + vx * t - c.x, py = a.y + vy * t - c.y;
+        if (px * px + py * py < c.r * c.r) return false;
+      }
     }
     return true;
   }
@@ -188,7 +197,7 @@ export class World {
 
   /** move everything except planets (the map generator already moved those) — used when a round map grows */
   shiftAll(dx, dy) {
-    for (const list of [this.pilots, this.ships, this.projectiles, this.blasts, this.nebulae]) for (const e of list) { e.x += dx; e.y += dy; }
+    for (const list of [this.pilots, this.ships, this.projectiles, this.blasts]) for (const e of list) { e.x += dx; e.y += dy; }
     if (this.ships) for (const s of this.ships) { if (s.xPatrol || s.yPatrol) { s.xPatrol += dx; s.yPatrol += dy; } }
     for (const s of this.structures) s.followPlanet();
   }
@@ -231,6 +240,24 @@ export class World {
       if (edgeGap < g.edgeRepelDistance) {
         const f = g.edgeRepelForce * (1 - edgeGap / g.edgeRepelDistance);
         fx.set(a, fx.get(a) - e.nx * f); fy.set(a, fy.get(a) - e.ny * f);
+      }
+    }
+    // nebula strips push planets away (planets flow around them)
+    if (this.nebulae.length && g.nebulaPlanetRepelForce) {
+      for (const p of ps) {
+        // only the deepest-overlapping cloud pushes (a strip is many overlapping circles)
+        let best = 0, bx = 0, by = 0;
+        for (const c of this.nebulae) {
+          const reach = c.r + p.size / 2 + g.nebulaPlanetRepelDistance;
+          const dx = p.x - c.x, dy = p.y - c.y;
+          if (Math.abs(dx) > reach || Math.abs(dy) > reach) continue;
+          const d = Math.max(1, Math.hypot(dx, dy));
+          const gap = d - c.r - p.size / 2;
+          if (gap >= g.nebulaPlanetRepelDistance) continue;
+          const f = g.nebulaPlanetRepelForce * Math.min(2, 1 - gap / g.nebulaPlanetRepelDistance);
+          if (f > best) { best = f; bx = dx / d; by = dy / d; }
+        }
+        if (best) { fx.set(p, fx.get(p) + bx * best); fy.set(p, fy.get(p) + by * best); }
       }
     }
     const cx = this.W / 2, cy = this.H / 2;
@@ -286,6 +313,7 @@ export class World {
     this.events = [];
     if (this.winner) return;
     this.frame++;
+    this.updateNebulae();
 
     // ---- begin step
     for (const p of this.pilots) p.beginStep(this, inputs[p.team - 1] || EMPTY_INPUT);

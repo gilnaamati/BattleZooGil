@@ -33,6 +33,7 @@ export class Planet {
     this.dx = 0; this.dy = 0; this.dAngle = 0; // movement during the last frame (pilots ride along)
     this.territory = 0; // circular maps: player number whose starting territory this planet is in (0 = common)
     this.center = false; // circular maps: one of the neutral planets filling the middle
+    this.giant = false; // circular maps: one of the 1–2 huge planets near the centre (guarded by neutral towers)
   }
 }
 
@@ -387,13 +388,18 @@ function createCircularMap(rng, nextId, n, cfg) {
     for (let i = 0; i < 400; i++) { const c = inDisc(rng, 0, 0, R); if (free(c.x, c.y, 0)) inside++; }
     const area = Math.PI * R * R * (inside / 400);
     const k = Math.round((g.centerPlanetDensity * area) / 1e6);
+    // one or two giant planets near the very centre (counted among the middle planets), then the rest
+    const giants = Math.min(k, randInt(rng, g.giantPlanetsMin, Math.max(g.giantPlanetsMin, g.giantPlanetsMax)));
+    const gSpots = [];
+    for (let i = 0; i < giants; i++) gSpots.push(randInt(rng, g.giantSpotsMin, Math.max(g.giantSpotsMin, g.giantSpotsMax)));
+    for (const c of placePlanets(rng, nextId, g, map, gSpots, (rr) => inDisc(rr, 0, 0, R * 0.4), free, 0)) { c.center = true; c.giant = true; }
     const spots = [];
-    for (let i = 0; i < k; i++) spots.push(randInt(rng, g.centerSpotsMin, Math.max(g.centerSpotsMin, g.centerSpotsMax)));
+    for (let i = giants; i < k; i++) spots.push(randInt(rng, g.centerSpotsMin, Math.max(g.centerSpotsMin, g.centerSpotsMax)));
     for (const c of placePlanets(rng, nextId, g, map, spots, (rr) => inDisc(rr, 0, 0, R), free, 0)) c.center = true;
   }
 
-  // organic look: shift everything randomly, then make spacing legal again
-  jitter(rng, map.planets, g);
+  // organic look: shift everything randomly (giants stay near the centre), then make spacing legal again
+  jitter(rng, map.planets.filter((pl) => !pl.giant), g);
   relaxSpacing(map.planets, map.planets, g.planetsMinSpace);
 
   encloseCircle(map, g);

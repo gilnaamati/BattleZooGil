@@ -253,6 +253,7 @@ function drawView(ctx, vm, focus, port) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
     ctx.fillText(p.name || 'P' + p.team, p.x + ldx(48, p.imageAngle + 90), p.y + ldy(48, p.imageAngle + 90) + 5);
+    if (p.team === port.me) drawBuildWheel(ctx, vm, p);
   }
 
   // explosions
@@ -295,22 +296,86 @@ function drawView(ctx, vm, focus, port) {
   ctx.restore();
 }
 
-const NEBULA_COLORS = ['#7b3cff', '#19b3a6', '#c23ca8', '#3c6cff'];
-/** soft overlapping clouds (each nebula = a few circles), slowly breathing */
+// ---------- build wheel: shown around your pilot for a moment when you scroll the building selection ----------
+const WHEEL_SHOW_MS = 1700, WHEEL_FADE_MS = 400, WHEEL_R = 118;
+/** per team: last selection, when it changed, and the wheel's current (animated) position */
+const wheelState = new Map();
+
+/**
+ * The buildings sit around the pilot like the numbers on a clock; the pointer stays at 3 o'clock and the wheel turns
+ * so the selected building is at the pointer (down = the next building comes up from below).
+ * @param {CanvasRenderingContext2D} ctx @param {ViewModel} vm @param {VPilot} p
+ */
+function drawBuildWheel(ctx, vm, p) {
+  const order = vm.menuOrder, n = order.length;
+  const now = performance.now();
+  let st = wheelState.get(p.team);
+  if (!st) { st = { sel: p.selected, at: -1e9, pos: order.indexOf(p.selected) }; wheelState.set(p.team, st); }
+  if (st.sel !== p.selected) { st.sel = p.selected; st.at = now; }
+  const age = now - st.at;
+  if (age > WHEEL_SHOW_MS || p.state !== 'on_planet' || p.onShip) { st.pos = order.indexOf(p.selected); return; }
+  // turn smoothly to the selected index (the short way round)
+  const target = order.indexOf(p.selected);
+  let diff = target - st.pos;
+  diff = ((diff % n) + n + n / 2) % n - n / 2;
+  st.pos += diff * 0.25;
+  const alpha = Math.min(1, (WHEEL_SHOW_MS - age) / WHEEL_FADE_MS);
+  const step = 360 / n;
+  ctx.save();
+  ctx.globalAlpha = 0.25 * alpha;
+  ctx.strokeStyle = colorOf(p.team);
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(p.x, p.y, WHEEL_R, 0, Math.PI * 2); ctx.stroke();
+  for (let i = 0; i < n; i++) {
+    const b = vm.cfg.buildings[order[i] - 1];
+    let rel = i - st.pos;
+    rel = ((rel % n) + n + n / 2) % n - n / 2;
+    // 0 = 3 o'clock; positive = clockwise on screen (downwards)
+    const a = (rel * step * Math.PI) / 180;
+    const x = p.x + Math.cos(a) * WHEEL_R, y = p.y + Math.sin(a) * WHEEL_R;
+    const isSel = order[i] === p.selected;
+    const cost = p.costs?.[order[i] - 1] ?? b.cost;
+    const canAfford = p.res >= cost;
+    if (!canAfford) {
+      ctx.globalAlpha = (isSel ? 0.55 : 0.3) * alpha;
+      ctx.fillStyle = '#e02424';
+      ctx.beginPath(); ctx.arc(x, y, 24, 0, Math.PI * 2); ctx.fill();
+    }
+    unit(ctx, b.sprite, p.team, x, y + 12, 0.5, 0.5, 90, (isSel ? 1 : 0.45) * alpha * (canAfford ? 1 : 0.7));
+  }
+  // the pointer, fixed at 3 o'clock, and the selected building's name and price next to it
+  const px = p.x + WHEEL_R + 34;
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = '#fff';
+  ctx.beginPath(); ctx.moveTo(px - 4, p.y); ctx.lineTo(px + 10, p.y - 9); ctx.lineTo(px + 10, p.y + 9); ctx.closePath(); ctx.fill();
+  const sel = vm.cfg.buildings[p.selected - 1];
+  const selCost = p.costs?.[p.selected - 1] ?? sel.cost;
+  ctx.font = `bold 14px ${FONT}`;
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = p.res >= selCost ? '#fff' : '#ff6b6b';
+  ctx.fillText(sel.label, px + 16, p.y - 9);
+  ctx.fillText(`-${selCost}⚡${sel.supply ? `  ${sel.supply > 0 ? '+' : ''}${sel.supply}/s` : ''}`, px + 16, p.y + 9);
+  ctx.restore();
+}
+
+const NEBULA_COLOR = '#7462ff';
+/** soft overlapping clouds along each strip (one colour), slowly breathing */
 function drawNebulae(ctx, nebulae, inView) {
   if (!nebulae || !nebulae.length) return;
   const t = performance.now() / 4000;
   ctx.save();
-  for (const c of nebulae) {
-    if (!inView(c.x, c.y, c.r * 1.5)) continue;
-    const col = NEBULA_COLORS[c.id % NEBULA_COLORS.length];
-    const breathe = 1 + 0.04 * Math.sin(t + c.x * 0.001 + c.y * 0.0013);
-    const R = c.r * 1.45 * breathe;
-    ctx.globalAlpha = 0.42;
-    ctx.drawImage(glowSprite(col), c.x - R, c.y - R, R * 2, R * 2);
-    ctx.globalAlpha = 0.22;
-    const R2 = c.r * 0.9;
-    ctx.drawImage(glowSprite('#ffffff'), c.x - R2, c.y - R2, R2 * 2, R2 * 2);
+  for (let i = 0; i < nebulae.length; i++) {
+    const c = nebulae[i];
+    if (!inView(c.x, c.y, c.r * 1.6)) continue;
+    const breathe = 1 + 0.05 * Math.sin(t + i * 0.7);
+    const R = c.r * 1.6 * breathe;
+    ctx.globalAlpha = 0.2;
+    ctx.drawImage(glowSprite(NEBULA_COLOR), c.x - R, c.y - R, R * 2, R * 2);
+    if (i % 2 === 0) {
+      const R2 = c.r * 0.8;
+      ctx.globalAlpha = 0.07;
+      ctx.drawImage(glowSprite('#ffffff'), c.x - R2, c.y - R2, R2 * 2, R2 * 2);
+    }
   }
   ctx.restore();
 }
@@ -434,8 +499,8 @@ function drawMinimap(ctx, vm, r, me, cam = null) {
   ctx.save();
   ctx.beginPath(); ctx.rect(r.x, r.y, r.w, r.h); ctx.clip();
   for (const c of vm.nebulae || []) {
-    ctx.globalAlpha = 0.35;
-    ctx.fillStyle = NEBULA_COLORS[c.id % NEBULA_COLORS.length];
+    ctx.globalAlpha = 0.3;
+    ctx.fillStyle = NEBULA_COLOR;
     ctx.beginPath(); ctx.arc(r.x + c.x * xr, r.y + c.y * yr, Math.max(2, c.r * xr), 0, Math.PI * 2); ctx.fill();
   }
   ctx.globalAlpha = 1;

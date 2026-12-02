@@ -48,7 +48,9 @@ export function encodeMap(w) {
   return {
     t: 'map', mv: w.mapVersion, players: w.players, W: w.W, H: w.H, cornerR: w.map.cornerR, winNumber: w.winNumber,
     planets: w.planets.map((p) => [p.id, r0(p.x), r0(p.y), r1(p.size), p.frame, r0(p.angle), p.maxBuilding]),
-    nb: w.nebulae.map((c) => [r0(c.x), r0(c.y), r0(c.r), c.id]),
+    // nebula circles in polar form around the centre (the client turns them by the frame number) + 'galaxy turns'
+    nb: w.nebulae.map((c) => [r0(c.d), Math.round(c.a0 * 1e5) / 1e5, r0(c.r), c.id]),
+    gx: w.galaxy ? 1 : 0,
   };
 }
 
