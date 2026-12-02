@@ -150,7 +150,8 @@ export class NetClient {
 
   /** static map data (planet sizes etc.); positions come with every snapshot */
   applyMap(m) {
-    this.map = { W: m.W, H: m.H, cornerR: m.cornerR || 0, winNumber: m.winNumber, players: m.players, mv: m.mv };
+    this.map = { W: m.W, H: m.H, cornerR: m.cornerR || 0, winNumber: m.winNumber, players: m.players, mv: m.mv,
+      nebulae: (m.nb || []).map(([x, y, r, id]) => ({ x, y, r, id })) };
     const old = new Map((this.planetsStatic || []).map((p) => [p.id, p]));
     this.planetsStatic = m.planets.map(([id, x, y, size, frame, angle]) => {
       const o = old.get(id);
@@ -242,7 +243,7 @@ export class NetClient {
       vm: {
         W: this.map.W, H: this.map.H, players: this.map.players, winNumber: this.map.winNumber,
         cfg, cornerR: this.map.cornerR, menuOrder: this.init.menuOrder || ONLINE_MENU_ORDER,
-        planets: this.planetsStatic, pilots, ships, structures, projectiles,
+        planets: this.planetsStatic, pilots, ships, structures, projectiles, nebulae: this.map.nebulae || [],
         minimap: b.mm.map((m) => ({ x: m[0] * 20, y: m[1] * 20, team: m[2] })),
         countdown: b.cd ? { team: b.cd[0], count: b.cd[1] } : null,
         timeLeft: b.tl ?? -1,

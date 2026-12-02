@@ -48,6 +48,7 @@ export function encodeMap(w) {
   return {
     t: 'map', mv: w.mapVersion, players: w.players, W: w.W, H: w.H, cornerR: w.map.cornerR, winNumber: w.winNumber,
     planets: w.planets.map((p) => [p.id, r0(p.x), r0(p.y), r1(p.size), p.frame, r0(p.angle), p.maxBuilding]),
+    nb: w.nebulae.map((c) => [r0(c.x), r0(c.y), r0(c.r), c.id]),
   };
 }
 
@@ -85,7 +86,8 @@ export function encodeSnapshot(w, team, events, view = null) {
       r0(s.hp), s.active ? 1 : 0, r0(s.gunDir)]),
     pr: w.projectiles.filter((b) => near(b.x, b.y)).map((b) => [b.id, BULLET_TYPES.indexOf(b.def.name), b.team, r1(b.x), r1(b.y),
       r0(b.direction), r1(b.wiggle)]),
-    mm: w.ships.map((s) => [r0(s.x / 20), r0(s.y / 20), s.team]),
+    // minimap: enemy ships hidden in nebulae don't show
+    mm: w.ships.filter((s) => s.team === team || !w.nebulae.length || !w.inNebula(s.x, s.y)).map((s) => [r0(s.x / 20), r0(s.y / 20), s.team]),
     mv: w.mapVersion,
     pp: w.planets.map((p) => [r0(p.x), r0(p.y), r0(p.angle), p.team]),
     ck: clocksFor(w, team).map((c) => [Math.round(c.p * 1000) / 1000, c.n]),

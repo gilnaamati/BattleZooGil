@@ -87,6 +87,9 @@ Region: one EU server is fine to start.
 - **Filled middle** (2 Dec): circular maps add neutral planets inside the ring of territories by area (`centerPlanetDensity`
   1 per million px², `centerFillRadius` 0.9, 8–16 spots each). For 2 / 4 / 6 / 8 players that is about 1 / 2 / 6 / 13 extra planets.
 
+- **Galaxy, neutral towers, nebulae** (2 Dec): `map` / `init` carry nebula circles (`nb`: x, y, r, nebula id). Structures can
+  be team 0 (neutral towers, drawn grey). The minimap ship list leaves out enemy ships inside nebulae.
+
 ## Not yet (next steps)
 - **Client-side prediction** for your own pilot/ship (currently input → screen ≈ RTT + 117 ms). Biggest
   feel improvement for players far from the server.

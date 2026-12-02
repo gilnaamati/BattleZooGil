@@ -62,6 +62,101 @@ export class World {
     /** @type {Record<number, {shipsBuilt:number, shipsLost:number, buildingsBuilt:number, buildingsLost:number}>} */
     this.stats = {};
     for (let t = 1; t <= players; t++) this.addPilot(t, map.spawns[t - 1]);
+    this.clocks[0] = {}; // neutral towers
+    /** @type {{x:number,y:number,r:number,id:number}[]} nebula clouds (each nebula = a few overlapping circles) */
+    this.nebulae = [];
+    this.placeNebulae();
+    this.placeNeutralTurrets();
+    this.startOrbits(this.planets);
+  }
+
+  /** neutral defence towers on some planets far from every start; a planet with one can't be owned until it falls */
+  placeNeutralTurrets() {
+    const g = this.cfg.game;
+    const def = this.cfg.buildings.find((b) => b.name === 'turret');
+    if (!def || g.neutralTurretShare <= 0) return;
+    // shared planets only (not in anyone's starting territory on round maps), and not close to any start
+    const far = this.planets.filter((p) => !p.territory && this.pilots.every((q) => pdist(p.x, p.y, q.x, q.y) - p.size / 2 > g.neutralTurretSafeDistance));
+    for (const p of far) {
+      if (this.rng.random(1) >= g.neutralTurretShare) continue;
+      const n = Math.min(p.maxBuilding, g.neutralTurretsMin + Math.floor(this.rng.random(Math.max(0, g.neutralTurretsMax - g.neutralTurretsMin) + 1)));
+      const first = Math.floor(this.rng.random(p.maxBuilding));
+      for (let k = 0; k < n; k++) {
+        const slot = (first + Math.round((k * p.maxBuilding) / n)) % p.maxBuilding; // spread around the planet
+        const a = p.angle + slot * p.buildingArc;
+        const x = p.x + Math.cos(a * Math.PI / 180) * p.size / 2, y = p.y - Math.sin(a * Math.PI / 180) * p.size / 2;
+        this.structures.push(new Structure(this.nextId(), def, 0, p, a, x, y, g));
+      }
+    }
+  }
+
+  /** nebulae: a main cloud plus a few smaller ones around it, inside the map, away from the starts */
+  placeNebulae() {
+    const g = this.cfg.game;
+    const n = Math.max(0, Math.round(g.nebulaeBase + g.nebulaePerPlayer * this.players));
+    const rnd = (a, b) => a + this.rng.random(Math.max(0, b - a));
+    for (let k = 0; k < n; k++) {
+      const R = rnd(g.nebulaRadiusMin, g.nebulaRadiusMax);
+      let x = 0, y = 0;
+      for (let attempt = 0; attempt < 200; attempt++) {
+        x = rnd(R, this.W - R); y = rnd(R, this.H - R);
+        if (this.outsideArena(x, y, -R * 0.5)) continue;
+        if (this.pilots.every((p) => pdist(p.x, p.y, x, y) > R + g.nebulaSafeDistance)) break;
+      }
+      this.nebulae.push({ x, y, r: R, id: k });
+      const extra = 2 + Math.floor(this.rng.random(3));
+      for (let e = 0; e < extra; e++) {
+        const a = this.rng.random(360), dist = rnd(0.4, 0.8) * R;
+        this.nebulae.push({ x: x + ldx(dist, a), y: y + ldy(dist, a), r: rnd(0.45, 0.75) * R, id: k });
+      }
+    }
+  }
+
+  /** is (x, y) inside a nebula? */
+  inNebula(x, y) {
+    for (const c of this.nebulae) {
+      const dx = x - c.x, dy = y - c.y;
+      if (Math.abs(dx) < c.r && Math.abs(dy) < c.r && dx * dx + dy * dy < c.r * c.r) return true;
+    }
+    return false;
+  }
+
+  /** can `a` see ship `b`? Not if either is inside a nebula, or a nebula lies between them */
+  canSee(a, b) {
+    if (!this.nebulae.length || !this.cfg.game.nebulaHides) return true;
+    if (this.inNebula(a.x, a.y) || this.inNebula(b.x, b.y)) return false;
+    const vx = b.x - a.x, vy = b.y - a.y, len2 = vx * vx + vy * vy || 1;
+    for (const c of this.nebulae) {
+      let t = ((c.x - a.x) * vx + (c.y - a.y) * vy) / len2;
+      t = Math.max(0, Math.min(1, t));
+      const px = a.x + vx * t - c.x, py = a.y + vy * t - c.y;
+      if (px * px + py * py < c.r * c.r) return false;
+    }
+    return true;
+  }
+
+  /** planets start circling the map centre (planetOrbitSpeed of the circular-orbit speed), all the same way round */
+  startOrbits(planets) {
+    const g = this.cfg.game;
+    if (!g.planetOrbitSpeed || !g.planetCenterPull || !this.galaxy) return;
+    const cx = this.W / 2, cy = this.H / 2;
+    for (const p of planets) {
+      const d = pdist(p.x, p.y, cx, cy);
+      if (d < 1) continue;
+      const v = Math.sqrt(this.centerPull(d) * d) * g.planetOrbitSpeed;
+      // perpendicular to the radius (counter-clockwise on screen)
+      p.vx += ((p.y - cy) / d) * v;
+      p.vy += (-(p.x - cx) / d) * v;
+    }
+  }
+
+  /** round maps move like a galaxy (pull to the centre, circling); rectangle / classic maps only drift */
+  get galaxy() { return this.map.style === 'circular'; }
+
+  /** acceleration towards the map centre at distance d */
+  centerPull(d) {
+    const g = this.cfg.game;
+    return g.planetCenterPull * Math.pow(Math.max(0, d) / 1000, g.planetCenterPullPower);
   }
 
   get W() { return this.map.W; }
@@ -81,8 +176,10 @@ export class World {
   addPlayer() {
     const team = this.pilots.reduce((m, p) => Math.max(m, p.team), 0) + 1;
     if (team > this.cfg.game.maxPlayers) return null;
+    const before = new Set(this.planets);
     const { spawn, dx, dy } = expandMap(this.rng, () => this._id++, this.cfg, this.map);
     if (dx || dy) this.shiftAll(dx, dy);
+    this.startOrbits(this.planets.filter((p) => !before.has(p)));
     this.players = Math.max(this.players, team);
     this.mapVersion++;
     this.emit({ type: 'message', team: 0, text: 'A NEW PLAYER JOINED — THE MAP GREW', color: 'yellow' });
@@ -91,7 +188,7 @@ export class World {
 
   /** move everything except planets (the map generator already moved those) — used when a round map grows */
   shiftAll(dx, dy) {
-    for (const list of [this.pilots, this.ships, this.projectiles, this.blasts]) for (const e of list) { e.x += dx; e.y += dy; }
+    for (const list of [this.pilots, this.ships, this.projectiles, this.blasts, this.nebulae]) for (const e of list) { e.x += dx; e.y += dy; }
     if (this.ships) for (const s of this.ships) { if (s.xPatrol || s.yPatrol) { s.xPatrol += dx; s.yPatrol += dy; } }
     for (const s of this.structures) s.followPlanet();
   }
@@ -136,12 +233,20 @@ export class World {
         fx.set(a, fx.get(a) - e.nx * f); fy.set(a, fy.get(a) - e.ny * f);
       }
     }
+    const cx = this.W / 2, cy = this.H / 2;
     for (const p of ps) {
-      const weight = Math.max(0.001, g.planetWeight * (p.size / 300));
-      p.vx = (p.vx + fx.get(p) / weight) * g.planetDrag;
-      p.vy = (p.vy + fy.get(p) / weight) * g.planetDrag;
+      const weight = Math.max(0.001, g.planetWeight * Math.pow(p.size / 300, g.planetSizeWeightPower));
+      let ax = fx.get(p) / weight, ay = fy.get(p) / weight;
+      if (g.planetCenterPull && this.galaxy) {
+        // pull towards the centre: the same for every planet (not divided by weight), stronger further out
+        const d = pdist(p.x, p.y, cx, cy);
+        if (d > 1) { const a = this.centerPull(d); ax += ((cx - p.x) / d) * a; ay += ((cy - p.y) / d) * a; }
+      }
+      const drag = this.galaxy ? g.planetDrag : g.boxMapPlanetDrag, max = this.galaxy ? g.planetMaxSpeed : g.boxMapPlanetMaxSpeed;
+      p.vx = (p.vx + ax) * drag;
+      p.vy = (p.vy + ay) * drag;
       const sp = Math.hypot(p.vx, p.vy);
-      if (sp > g.planetMaxSpeed) { p.vx *= g.planetMaxSpeed / sp; p.vy *= g.planetMaxSpeed / sp; }
+      if (sp > max) { p.vx *= max / sp; p.vy *= max / sp; }
       p.dx = p.vx; p.dy = p.vy; p.dAngle = p.rotSpeed;
       p.x += p.vx; p.y += p.vy;
       p.angle = (p.angle + p.rotSpeed + 360) % 360;
@@ -220,6 +325,14 @@ export class World {
   }
 
   tickProduction() {
+    // neutral towers fire at full speed on their own clock
+    const neutral = this.structures.filter((s) => s.team === 0 && !s.dead && s.def.isGun);
+    if (neutral.length) {
+      const c = (this.clocks[0] ||= {});
+      const frames = World.cycleFrames(neutral[0].def);
+      c.turret = (c.turret || 0) + (frames ? 1 / frames : 0);
+      if (c.turret >= 1) { c.turret -= 1; for (const s of neutral) s.produce(this); }
+    }
     for (const p of this.pilots) {
       const clocks = this.clocks[p.team];
       /** @type {Record<string, import('./structure.js').Structure[]>} */
@@ -276,7 +389,7 @@ export class World {
     for (const e of this.enemiesOf(targets)) {
       if (e.team === me.team || e.dead || e.hp <= 0) continue;
       const d = pdist(e.x, e.y, me.x, me.y);
-      if (d < bd && d < range) { bd = d; best = e; }
+      if (d < bd && d < range && (e.kind !== 'ship' || this.canSee(me, e))) { bd = d; best = e; }
     }
     return best;
   }
@@ -391,7 +504,7 @@ export class World {
     if (s.dead) return;
     s.dead = true;
     this.ownedFrame = -1; // recount
-    this.stats[s.team].buildingsLost++;
+    if (this.stats[s.team]) this.stats[s.team].buildingsLost++;
     this.emit({ type: 'explosion', x: s.x, y: s.y, size: s.def.explosionSize * 2, life: s.def.explosionTime * 2 });
     this.emit({ type: 'sound', name: 'explode' + (1 + Math.floor(this.rng.random(3))), x: s.x, y: s.y });
     this.emit({ type: 'message', team: s.team, text: 'WARNING! BUILDINGS DESTROYED!', color: 'red' });
@@ -399,12 +512,14 @@ export class World {
 
   updatePlanetOwnership() {
     for (const p of this.planets) {
-      let team = 0;
+      let team = 0, neutralGuns = false;
       for (const s of this.structures) {
         if (s.planet !== p || s.dead) continue;
+        if (s.team === 0) { neutralGuns = true; continue; }
         if (team === 0) team = s.team;
         else if (team !== s.team) { team = -1; break; } // contested
       }
+      if (neutralGuns && team > 0) team = -1; // a neutral tower still stands: nobody owns this planet yet
       if (team !== p.team) {
         const old = p.team;
         p.team = team;

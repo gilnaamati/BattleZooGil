@@ -50,7 +50,7 @@ function drawAura(ctx, p, r, own) {
 
 /** draw a 2-frame (blue/red) unit sprite for any team */
 function unit(ctx, name, team, x, y, xs = 1, ys = 1, angle = 0, alpha = 1) {
-  if (team <= 2) drawSprite(ctx, name, Math.max(0, team - 1), x, y, xs, ys, angle, alpha);
+  if (team === 1 || team === 2) drawSprite(ctx, name, Math.max(0, team - 1), x, y, xs, ys, angle, alpha);
   else drawSprite(ctx, teamSheet(name, team), 0, x, y, xs, ys, angle, alpha);
 }
 
@@ -289,6 +289,29 @@ function drawView(ctx, vm, focus, port) {
       ctx.beginPath(); ctx.arc(s.x, s.y, 3, 0, Math.PI * 2); ctx.fill();
     }
   }
+
+  // nebulae, drawn over the ships: ships inside are hard to see
+  drawNebulae(ctx, vm.nebulae, inView);
+  ctx.restore();
+}
+
+const NEBULA_COLORS = ['#7b3cff', '#19b3a6', '#c23ca8', '#3c6cff'];
+/** soft overlapping clouds (each nebula = a few circles), slowly breathing */
+function drawNebulae(ctx, nebulae, inView) {
+  if (!nebulae || !nebulae.length) return;
+  const t = performance.now() / 4000;
+  ctx.save();
+  for (const c of nebulae) {
+    if (!inView(c.x, c.y, c.r * 1.5)) continue;
+    const col = NEBULA_COLORS[c.id % NEBULA_COLORS.length];
+    const breathe = 1 + 0.04 * Math.sin(t + c.x * 0.001 + c.y * 0.0013);
+    const R = c.r * 1.45 * breathe;
+    ctx.globalAlpha = 0.42;
+    ctx.drawImage(glowSprite(col), c.x - R, c.y - R, R * 2, R * 2);
+    ctx.globalAlpha = 0.22;
+    const R2 = c.r * 0.9;
+    ctx.drawImage(glowSprite('#ffffff'), c.x - R2, c.y - R2, R2 * 2, R2 * 2);
+  }
   ctx.restore();
 }
 
@@ -410,6 +433,12 @@ function drawMinimap(ctx, vm, r, me, cam = null) {
   const mps = (SPRITES.spr_map_planet?.w || 87) - 10;
   ctx.save();
   ctx.beginPath(); ctx.rect(r.x, r.y, r.w, r.h); ctx.clip();
+  for (const c of vm.nebulae || []) {
+    ctx.globalAlpha = 0.35;
+    ctx.fillStyle = NEBULA_COLORS[c.id % NEBULA_COLORS.length];
+    ctx.beginPath(); ctx.arc(r.x + c.x * xr, r.y + c.y * yr, Math.max(2, c.r * xr), 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
   for (const p of vm.planets) {
     if (vm.players <= 2) {
       const sc = (p.size * xr * 1.25) / mps;

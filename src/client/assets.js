@@ -73,7 +73,7 @@ function hslToRgb(h, s, l) {
  * @param {string} name blue base sprite name
  */
 export function teamSheet(name, team) {
-  if (team <= 2) return name;
+  if (team === 1 || team === 2) return name;
   const key = `${name}#${team}`;
   if (SPRITES[key]) return key;
   const base = SPRITES[name];
@@ -83,12 +83,13 @@ export function teamSheet(name, team) {
   const g = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d', { willReadFrequently: true }));
   g.drawImage(base.img, 0, 0);
   const data = g.getImageData(0, 0, c.width, c.height);
-  const px = data.data, hue = TEAM_HUES[team] ?? 0, white = team === 8;
+  const px = data.data, hue = TEAM_HUES[team] ?? 0, white = team === 8, neutral = team === 0;
   for (let i = 0; i < px.length; i += 4) {
     if (px[i + 3] === 0) continue;
     const [h, s, l] = rgbToHsl(px[i], px[i + 1], px[i + 2]);
     if (s < 0.2 || h < 160 || h > 245) continue;
-    const [r, gg, b] = white ? hslToRgb(0, 0, Math.min(1, l * 1.25)) : hslToRgb(hue + (h - 200) * 0.5, s, l);
+    // team 8 = white, team 0 (neutral towers) = grey
+    const [r, gg, b] = neutral ? hslToRgb(0, 0, l * 0.8) : white ? hslToRgb(0, 0, Math.min(1, l * 1.25)) : hslToRgb(hue + (h - 200) * 0.5, s, l);
     px[i] = r; px[i + 1] = gg; px[i + 2] = b;
   }
   g.putImageData(data, 0, 0);

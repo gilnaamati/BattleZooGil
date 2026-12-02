@@ -420,7 +420,16 @@ export class AIPlayer {
     if (world.winByShare && best.planets >= world.winNumber * 0.8 && best.planets > me.planets) return ['aggressive', 'stop the leader', best.team];
     // 2. losing planets, or several of ours under attack: dig in
     const mine = world.planets.filter((p) => p.team === this.team);
-    const attacked = mine.filter((p) => this.threatened(world, p)).length;
+    // a planet counts as attacked when 3+ enemy fighters / bombers are close (one passing ship isn't an attack)
+    const r0 = g.aiThreatRange;
+    const attacked = mine.filter((p) => {
+      let n = 0;
+      for (const s of world.ships) {
+        if (s.team === this.team || s.def.name === 'eye_ship') continue;
+        if (Math.abs(s.x - p.x) < r0 && Math.abs(s.y - p.y) < r0 && ++n >= 3) return true;
+      }
+      return false;
+    }).length;
     if (lost >= 2 || (mine.length >= 2 && attacked >= Math.max(2, mine.length / 2))) return ['technology', 'under attack'];
     // 3. a big enemy fleet near our planets: anti-air
     let fleet = 0;

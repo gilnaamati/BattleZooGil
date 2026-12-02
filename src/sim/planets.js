@@ -22,7 +22,7 @@ export class Planet {
     this.maxBuilding = maxBuilding;
     this.buildingArc = 360 / maxBuilding;
     this.team = 0; // 0 neutral, 1..8 owner, -1 contested
-    this.mass = g.planetMass;
+    this.mass = g.planetMass * Math.pow(size / 300, g.planetGravitySizePower || 0); // pilot gravity
     this.range = g.planetRange;
     this.pushRange = g.planetPushRange;
     this.frame = Math.floor(rng.random(3));

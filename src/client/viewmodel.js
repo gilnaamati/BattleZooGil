@@ -16,7 +16,7 @@ import { COUCH_MENU_ORDER } from '../sim/data.js';
  * @typedef {{W:number,H:number,players:number,winNumber:number,planets:VPlanet[],pilots:VPilot[],ships:VShip[],
  *   structures:VStructure[],projectiles:VProjectile[],minimap:{x:number,y:number,team:number}[],
  *   countdown:{team:number,count:number}|null, timeLeft:number, names?:Record<number,string>, cfg:import('../sim/data.js').Config,
- *   menuOrder:number[], cornerR:number}} ViewModel
+ *   menuOrder:number[], cornerR:number, nebulae?:{x:number,y:number,r:number,id:number}[]}} ViewModel
  */
 
 /** @param {import('../sim/world.js').World} w @returns {ViewModel} */
@@ -25,6 +25,7 @@ export function fromWorld(w) {
     W: w.W, H: w.H, players: w.players, winNumber: w.winNumber, cfg: w.cfg, cornerR: w.map.cornerR,
     menuOrder: w.menuOrder || COUCH_MENU_ORDER,
     planets: w.planets,
+    nebulae: w.nebulae,
     pilots: w.pilots.map((p) => ({
       team: p.team, x: p.x, y: p.y, imageAngle: p.imageAngle, facing: p.facing, anim: p.anim, animFrame: p.animFrame,
       state: p.state, onShip: !!p.ship, res: p.res, resMax: p.resMax, resRate: p.resRate, resSupply: p.resSupply,

@@ -43,7 +43,7 @@ export class Structure {
         this.shootFlag = false;
         if (!this.tar || this.tar.dead) this.tar = world.findEnemy(this, d.targets, d.radarRange);
         if (this.tar && !this.tar.dead) {
-          if (pdist(this.x, this.y, this.tar.x, this.tar.y) > d.radarRange) this.tar = null;
+          if (pdist(this.x, this.y, this.tar.x, this.tar.y) > d.radarRange || (this.tar.kind === 'ship' && !world.canSee(this, this.tar))) this.tar = null;
           else { this.aimDir = pdir(this.x, this.y, this.tar.x, this.tar.y); this.shootFlag = true; }
         }
       }

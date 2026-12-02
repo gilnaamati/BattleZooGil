@@ -58,15 +58,35 @@ export const GAME = {
   planetRange: 1000,
   planetSpriteSize: 250,
   planetPushRange: 10, // "atmosphere"
-  planetRotationMax: 0.01, // degrees per frame (each planet gets a random speed up to this, either direction)
-  planetFactoryPush: 0.002, // push of each factory towards its planet's centre
-  planetRepelDistance: 350, // planets closer than this (surface gap) push each other apart
-  planetRepelForce: 0.01,
+  planetRotationMax: 0.02, // degrees per frame (each planet gets a random speed up to this, either direction)
+  planetFactoryPush: 0.0003, // push of each factory towards its planet's centre
+  planetRepelDistance: 340, // planets closer than this (surface gap) push each other apart
+  planetRepelForce: 0.05,
   edgeRepelDistance: 250, // planets closer than this to the map edge are pushed inwards
   edgeRepelForce: 0.01,
-  planetWeight: 10, // force / weight = acceleration (scaled by planet size)
-  planetDrag: 0.98,
-  planetMaxSpeed: 0.2, // px per frame
+  planetWeight: 10, // force / weight = acceleration; weight = planetWeight × (size / 300) ^ planetSizeWeightPower
+  planetSizeWeightPower: 1.5, // 0 = all planets equally heavy; > 1 = small planets much lighter than big ones
+  planetGravitySizePower: 0, // pilot gravity × (size / 300) ^ this (0 = every planet pulls pilots the same)
+  planetDrag: 0.99996, // velocity kept per frame: very little drag, so the slow loss of speed makes the galaxy contract
+  planetMaxSpeed: 3, // px per frame (tested defaults: the map shrinks to ~80 % in 10 min; planets pass within 200 px a few times a minute, for 2–6 s)
+  boxMapPlanetDrag: 0.98, // rectangle and classic maps: planets only drift (no pull to the centre, no circling)
+  boxMapPlanetMaxSpeed: 0.2,
+  planetCenterPull: 0.0003, // pull of every planet towards the map centre (px/frame² at 1000 px), the same for all sizes
+  planetCenterPullPower: 0.5, // the pull grows with distance ^ this (1 = like a spring)
+  planetOrbitSpeed: 0.85, // planets start moving sideways at this share of the speed that would keep them circling the centre
+  // ---- nebulae: clouds where ships fly slowly and ships can't see other ships inside or behind them
+  nebulaeBase: 1, // number of nebulae = base + per player × players (rounded)
+  nebulaePerPlayer: 0.5,
+  nebulaRadiusMin: 450, // size of a nebula's main cloud (a few smaller clouds are added around it)
+  nebulaRadiusMax: 900,
+  nebulaShipSpeed: 0.5, // ships inside fly at this share of their top speed
+  nebulaHides: true, // ships and towers can't target a ship inside a nebula, or with a nebula in between
+  nebulaSafeDistance: 1000, // keep nebulae this far from every player's start
+  // ---- neutral towers
+  neutralTurretShare: 0.4, // share of the shared planets (away from every start) that begin with neutral defence towers
+  neutralTurretsMin: 1,
+  neutralTurretsMax: 2,
+  neutralTurretSafeDistance: 1200, // no neutral towers this close to any player's start
   winCountdownSeconds: 10,
   winByShare: true, // win by holding winShareRandom of the planets (classic map: winNumber) for winCountdownSeconds
   winByTime: true, // when the time limit runs out, whoever holds the most planets wins (a tie plays on until it breaks)

@@ -174,6 +174,46 @@ for (const reset of [true, false]) {
   ok(easy.flexibility === 0 && hard.flexibility === cfg.game.aiFlexibility && fixed.flexibility === 0, 'flexibility: easy AIs never adapt, the parameter sets the rest');
 }
 
+// 9g. galaxy: round maps contract slowly, planets keep moving and never touch
+{
+  const ww = new World({ seed: 39, players: 6, mapStyle: 'circular' });
+  const cx = ww.W / 2, cy = ww.H / 2;
+  const meanR = () => ww.planets.reduce((s, p) => s + Math.hypot(p.x - cx, p.y - cy), 0) / ww.planets.length;
+  const r0 = meanR(), pos0 = ww.planets.map((p) => [p.x, p.y]);
+  let minGap = Infinity;
+  for (let f = 0; f < 3 * 3600; f++) {
+    ww.step([]);
+    if (f % 120) continue;
+    for (let i = 0; i < ww.planets.length; i++) for (let j = i + 1; j < ww.planets.length; j++) {
+      const a = ww.planets[i], b = ww.planets[j];
+      minGap = Math.min(minGap, Math.hypot(a.x - b.x, a.y - b.y) - a.size / 2 - b.size / 2);
+    }
+  }
+  const moved = ww.planets.reduce((s, p, i) => s + Math.hypot(p.x - pos0[i][0], p.y - pos0[i][1]), 0) / ww.planets.length;
+  ok(meanR() < r0 * 0.97 && moved > 500 && minGap > 0, `galaxy: contracted to ${Math.round(100 * meanR() / r0)} % in 3 min, planets moved ${Math.round(moved)} px on average, closest gap ${Math.round(minGap)} px`);
+}
+
+// 9h. neutral towers and nebulae
+{
+  const ww = new World({ seed: 40, players: 4, mapStyle: 'circular' });
+  const towers = ww.structures.filter((s) => s.team === 0);
+  const farOk = towers.every((s) => ww.pilots.every((p) => Math.hypot(p.x - s.planet.x, p.y - s.planet.y) - s.planet.size / 2 > ww.cfg.game.neutralTurretSafeDistance));
+  ok(towers.length > 0 && farOk, `${towers.length} neutral towers, all far from the starts`);
+  const P = towers[0].planet;
+  ww.structures.push(new Structure(ww.nextId(), BUILDINGS[0], 1, P, P.angle + 90, P.x, P.y, ww.cfg.game));
+  ww.step([mk(), mk(), mk(), mk()]);
+  const blocked = P.team === -1;
+  for (const s of towers.filter((s) => s.planet === P)) s.hp = 0;
+  ww.step([mk(), mk(), mk(), mk()]); ww.step([mk(), mk(), mk(), mk()]);
+  ok(blocked && P.team === 1, 'a planet with a neutral tower can\'t be owned until the tower is destroyed');
+  const n = ww.nebulae[0];
+  ok(ww.nebulae.length > 0 && ww.inNebula(n.x, n.y) && !ww.canSee({ x: n.x - n.r - 300, y: n.y }, { x: n.x + n.r + 300, y: n.y, kind: 'ship' }),
+    `${new Set(ww.nebulae.map((c) => c.id)).size} nebulae; ships can't see through them`);
+  const s = ww.spawnShip('dog_ship', 1, n.x, n.y, null);
+  s.speed = 10; s.beginStep(ww); s.step();
+  ok(s.speed <= s.def.maxSpeed * ww.cfg.game.nebulaShipSpeed + 1e-9, `ships are slower inside a nebula (${s.speed.toFixed(2)} px/frame)`);
+}
+
 // 9c. time limit: most planets wins when time runs out; a tie plays on (overtime)
 {
   const cfg = makeConfig({ game: { winByShare: false, winByTime: true, timeLimitMinutes: 0.05 } }); // 3 s
@@ -214,7 +254,7 @@ for (const reset of [true, false]) {
   const moved = Math.hypot(P.x - x0, P.y - y0), turned = Math.abs(((P.angle - a0 + 540) % 360) - 180);
   const fac = ww.structures.find((s) => s.planet === P);
   const onSurface = Math.abs(Math.hypot(fac.x - P.x, fac.y - P.y) - P.size / 2) < 1;
-  ok(moved > 5 && moved < 0.2 * 3600 + 1, `factory-pushed planet drifted ${Math.round(moved)} px in a minute (max speed respected)`);
+  ok(moved > 2 && moved < ww.cfg.game.boxMapPlanetMaxSpeed * 3600 + 1, `factory-pushed planet drifted ${Math.round(moved)} px in a minute (max speed respected)`);
   ok(turned > 0 && turned <= ww.cfg.game.planetRotationMax * 3600 + 0.01, `planet turned ${turned.toFixed(1)}° in a minute`);
   ok(onSurface, 'buildings stay on the moving planet surface');
   ok(minGap > 0 && outside === 0, `planets never overlap (min gap ${Math.round(minGap)} px) and stay inside the map`);

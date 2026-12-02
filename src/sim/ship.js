@@ -65,6 +65,8 @@ export class Ship {
     } else {
       this.maxSpeed = this.def.maxSpeed;
       this.turnMax = this.def.turnMax;
+      // a target that slipped into (or behind) a nebula is lost
+      if (this.state === 'attacking' && this.tar && this.tar.kind === 'ship' && !world.canSee(this, this.tar)) { this.tar = null; this.state = 'ready'; }
       switch (this.state) {
         case 'ready': this.aiReady(world); break;
         case 'attacking': this.aiAttack(world); break;
@@ -73,6 +75,7 @@ export class Ship {
         case 'picking_up': this.aiPickup(world); break;
       }
     }
+    if (world.nebulae.length && world.inNebula(this.x, this.y)) this.maxSpeed *= this.g.nebulaShipSpeed; // slow inside a nebula
     if (world.outsideArena(this.x, this.y, this.g.roomMinWrap)) this.hp = -100;
   }
 

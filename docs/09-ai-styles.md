@@ -341,3 +341,32 @@ Circular maps now fill the middle with neutral planets. A first run of 24 free-f
 | Economy | 1 |
 
 Bird bombers reach the contested middle easily. Re-check, and retune set 2 if it holds up.
+
+### After the galaxy motion, neutral towers and nebulae (2 Dec 2026, not retuned yet)
+**1-vs-1** (6 games per pair):
+
+| Style | Win rate |
+|---|---|
+| Land-grabber | 67 % |
+| Leader | 63 % |
+| Economy | 50 % |
+| Technology | 47 % |
+| Saboteur | 40 % |
+| Aggressive | 33 % |
+
+84 of 90 games were won by the planet share: the contracting galaxy brings everyone together, so matches are decided
+sooner.
+
+**FFA** (24 games):
+
+| Style | Wins |
+|---|---|
+| Saboteur | 12 |
+| Aggressive | 5 |
+| Economy | 2 |
+| Leader | 2 |
+| Land-grabber | 2 |
+| Technology | 1 |
+
+Bird bombers only hit buildings, so nebulae don't stop them. Nebulae do stop the eyes and towers that defend against
+them, and the contracted galaxy puts every target within reach. Both tuning sets need a retune for the new map.
