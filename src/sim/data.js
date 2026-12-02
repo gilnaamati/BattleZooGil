@@ -108,6 +108,7 @@ export const GAME = {
   auraStopsAgeing: true, // ships inside the aura don't age
   auraResetLifeOnExit: true, // true: a ship leaving the aura gets its full lifespan back; false: it ages on from where it was
   // ---- HUD
+  buildWheelPointer: 2, // the build wheel's pointer sits at this hour on a clock (3 = right, 12 = top)
   energyBarTop: 200, // online HUD: energy at the top of the building menu (one scale for all energy bars)
   // ---- economy
   resStart: 100,

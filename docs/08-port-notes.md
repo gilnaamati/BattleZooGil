@@ -46,7 +46,7 @@ What was ported faithfully, and where the web version deliberately differs.
 | Power generator cost | 20 | **20 + 1 for every generator you already own** (`costStep`, Buildings table) — tried a flat 30 first, which made Economy stronger | decided with Gil, 2 Dec 2026 — the generator snowball dominated |
 | Building spots | 104 per side | **78 per player** (−25 %), common area 15 + 6 per player | decided with Gil, 2 Dec 2026 |
 | Parameters | hard-coded | every value editable on the Parameters page, per match (`makeConfig`) | |
-| Build menu | stopped at the first/last item | wraps around (up from the top → bottom, down from the bottom → top); both menus now use the original order, power generator first (Gil, 2 Dec 2026). Scrolling also shows a **build wheel** around your pilot for a moment: the buildings sit around you like the numbers on a clock, the pointer stays at 3 o'clock and the wheel turns; the selected one is opaque, the rest faded, and ones you can't afford are red | decided with Gil |
+| Build menu | stopped at the first/last item | wraps around (up from the top → bottom, down from the bottom → top); both menus now use the original order, power generator first (Gil, 2 Dec 2026). Scrolling also shows a **build wheel** around your pilot for a moment: the buildings sit around you like the numbers on a clock; a ring and an arrow stay at 2 o'clock (`buildWheelPointer`) and the wheel turns so the selected building sits in the ring; it is opaque, the rest faded, and ones you can't afford are red | decided with Gil |
 | Visuals | — | faint ownership ring around planets, ring around piloted ships, "P1/P2" labels | readability |
 
 ## Online / multi-player additions (not in the original)

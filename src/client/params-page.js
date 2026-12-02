@@ -129,6 +129,7 @@ const SECTIONS = [
     ['auraResetLifeOnExit', 'Full life again when leaving', 'true: a ship leaving the aura gets its whole lifespan back; false: it ages on from where it was when it entered'],
   ]],
   ['Online HUD', [
+    ['buildWheelPointer', 'Build wheel pointer (clock hour)', 'Where the pointer of the round building display around your pilot sits: 3 = right, 2 = up-right, 12 = top'],
     ['energyBarTop', 'Energy at the top of the building menu', 'Scale of the energy bars on the right: a bar reaching the top of the menu = this much energy'],
   ]],
   ['AI players', [

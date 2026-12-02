@@ -297,13 +297,13 @@ function drawView(ctx, vm, focus, port) {
 }
 
 // ---------- build wheel: shown around your pilot for a moment when you scroll the building selection ----------
-const WHEEL_SHOW_MS = 1700, WHEEL_FADE_MS = 400, WHEEL_R = 118;
+const WHEEL_SHOW_MS = 1700, WHEEL_FADE_MS = 400, WHEEL_R = 150, WHEEL_ICON = 0.8, WHEEL_RING = 42;
 /** per team: last selection, when it changed, and the wheel's current (animated) position */
 const wheelState = new Map();
 
 /**
- * The buildings sit around the pilot like the numbers on a clock; the pointer stays at 3 o'clock and the wheel turns
- * so the selected building is at the pointer (down = the next building comes up from below).
+ * The buildings sit around the pilot like the numbers on a clock; the pointer and a selection ring stay at the clock
+ * hour set by buildWheelPointer, and the wheel turns so the selected building sits in the ring.
  * @param {CanvasRenderingContext2D} ctx @param {ViewModel} vm @param {VPilot} p
  */
 function drawBuildWheel(ctx, vm, p) {
@@ -321,17 +321,24 @@ function drawBuildWheel(ctx, vm, p) {
   st.pos += diff * 0.25;
   const alpha = Math.min(1, (WHEEL_SHOW_MS - age) / WHEEL_FADE_MS);
   const step = 360 / n;
+  // pointer direction: a clock hour (3 = right); screen angles grow clockwise
+  const pa = (((vm.cfg.game.buildWheelPointer ?? 2) - 3) * 30 * Math.PI) / 180;
   ctx.save();
   ctx.globalAlpha = 0.25 * alpha;
   ctx.strokeStyle = colorOf(p.team);
   ctx.lineWidth = 2;
   ctx.beginPath(); ctx.arc(p.x, p.y, WHEEL_R, 0, Math.PI * 2); ctx.stroke();
+  // the selection ring, fixed at the pointer: a dark disc behind the selected building
+  const sx = p.x + Math.cos(pa) * WHEEL_R, sy = p.y + Math.sin(pa) * WHEEL_R;
+  ctx.globalAlpha = 0.55 * alpha;
+  ctx.fillStyle = '#06041a';
+  ctx.beginPath(); ctx.arc(sx, sy, WHEEL_RING, 0, Math.PI * 2); ctx.fill();
   for (let i = 0; i < n; i++) {
     const b = vm.cfg.buildings[order[i] - 1];
     let rel = i - st.pos;
     rel = ((rel % n) + n + n / 2) % n - n / 2;
-    // 0 = 3 o'clock; positive = clockwise on screen (downwards)
-    const a = (rel * step * Math.PI) / 180;
+    // the selected building sits at the pointer; the next ones follow clockwise
+    const a = pa + (rel * step * Math.PI) / 180;
     const x = p.x + Math.cos(a) * WHEEL_R, y = p.y + Math.sin(a) * WHEEL_R;
     const isSel = order[i] === p.selected;
     const cost = p.costs?.[order[i] - 1] ?? b.cost;
@@ -339,22 +346,33 @@ function drawBuildWheel(ctx, vm, p) {
     if (!canAfford) {
       ctx.globalAlpha = (isSel ? 0.55 : 0.3) * alpha;
       ctx.fillStyle = '#e02424';
-      ctx.beginPath(); ctx.arc(x, y, 24, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(x, y, WHEEL_RING - 6, 0, Math.PI * 2); ctx.fill();
     }
-    unit(ctx, b.sprite, p.team, x, y + 12, 0.5, 0.5, 90, (isSel ? 1 : 0.45) * alpha * (canAfford ? 1 : 0.7));
+    unit(ctx, b.sprite, p.team, x, y + 30 * WHEEL_ICON, WHEEL_ICON, WHEEL_ICON, 90, (isSel ? 1 : 0.45) * alpha * (canAfford ? 1 : 0.7));
   }
-  // the pointer, fixed at 3 o'clock, and the selected building's name and price next to it
-  const px = p.x + WHEEL_R + 34;
+  ctx.globalAlpha = alpha;
+  ctx.strokeStyle = colorOf(p.team);
+  ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.arc(sx, sy, WHEEL_RING, 0, Math.PI * 2); ctx.stroke();
+  // the pointer (fixed, at the chosen clock hour) and the selected building's name and price next to it
+  const ux = Math.cos(pa), uy = Math.sin(pa), vx = -uy, vy = ux;
+  const tipR = WHEEL_R + WHEEL_RING + 5, baseR = tipR + 24; // a long, narrow arrow pointing at the ring
+  const tx = p.x + ux * tipR, ty = p.y + uy * tipR;
   ctx.globalAlpha = alpha;
   ctx.fillStyle = '#fff';
-  ctx.beginPath(); ctx.moveTo(px - 4, p.y); ctx.lineTo(px + 10, p.y - 9); ctx.lineTo(px + 10, p.y + 9); ctx.closePath(); ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(tx, ty);
+  ctx.lineTo(p.x + ux * baseR + vx * 7, p.y + uy * baseR + vy * 7);
+  ctx.lineTo(p.x + ux * baseR - vx * 7, p.y + uy * baseR - vy * 7);
+  ctx.closePath(); ctx.fill();
+  const px = p.x + ux * (baseR + 6) - 6, labelY = p.y + uy * (baseR + 6);
   const sel = vm.cfg.buildings[p.selected - 1];
   const selCost = p.costs?.[p.selected - 1] ?? sel.cost;
   ctx.font = `bold 14px ${FONT}`;
   ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
   ctx.fillStyle = p.res >= selCost ? '#fff' : '#ff6b6b';
-  ctx.fillText(sel.label, px + 16, p.y - 9);
-  ctx.fillText(`-${selCost}⚡${sel.supply ? `  ${sel.supply > 0 ? '+' : ''}${sel.supply}/s` : ''}`, px + 16, p.y + 9);
+  ctx.fillText(sel.label, px + 16, labelY - 9);
+  ctx.fillText(`-${selCost}⚡${sel.supply ? `  ${sel.supply > 0 ? '+' : ''}${sel.supply}/s` : ''}`, px + 16, labelY + 9);
   ctx.restore();
 }
 
