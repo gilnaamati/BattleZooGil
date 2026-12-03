@@ -207,12 +207,16 @@ function drawView(ctx, vm, focus, port) {
   }
 
   // structures (depth 100)
+  const now = performance.now();
   for (const s of vm.structures) {
     if (!inView(s.x, s.y, 80)) continue;
     unit(ctx, s.def.sprite, s.team, s.x, s.y, 1, 1, s.angle, s.active ? 1 : 0.55);
     if (s.def.isGun) unit(ctx, 'spr_gun_mount', s.team, s.x + ldx(20, s.angle), s.y + ldy(20, s.angle), 1, 1, s.gunDir);
     if (s.hp < s.def.hp * 0.9) healthbar(ctx, s.x, s.y, s.hp / s.def.hp);
+    if (s.def.buildUnit) factoryBar(ctx, s, now);
+    if (s.def.name === 'generator' && s.def.supply > 0 && s.id != null) powerTick(s, now);
   }
+  drawPowerTexts(ctx, now);
 
   // build ranges + ghost building for every pilot standing on a planet
   for (const p of vm.pilots) {
@@ -223,6 +227,31 @@ function drawView(ctx, vm, focus, port) {
       if (pdist(s.x, s.y, p.x, p.y) < 90) { ctx.beginPath(); ctx.arc(s.x, s.y, G.structureRadius, 0, Math.PI * 2); ctx.stroke(); }
     }
     if (p.ghost) unit(ctx, vm.cfg.buildings[p.selected - 1].sprite, p.team, p.ghost.x, p.ghost.y, 1, 1, p.ghost.angle, 0.3);
+  }
+
+  // calling a ship: a line from the pilot to the ship that's coming; where the jetpack would push
+  for (const p of vm.pilots) {
+    if (p.onShip || !inView(p.x, p.y, 1600)) continue;
+    const cs = p.callShip ? vm.ships.find((s) => s.id === p.callShip) : null;
+    if (cs) {
+      ctx.save();
+      ctx.strokeStyle = colorOf(p.team); ctx.globalAlpha = 0.8; ctx.lineWidth = 3;
+      ctx.setLineDash([14, 10]); ctx.lineDashOffset = -performance.now() / 25;
+      ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(cs.x, cs.y); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath(); ctx.arc(cs.x, cs.y, cs.def.radius + 14, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+    }
+    if ((p.jetAim ?? -1) >= 0 && (p.jetpack ?? -1) < 0 && p.state !== 'on_planet') {
+      // small chevron: where the jetpack would push if fired now
+      const a = p.jetAim, cx = p.x + ldx(42, a), cy = p.y + ldy(42, a);
+      ctx.save();
+      ctx.globalAlpha = 0.55; ctx.strokeStyle = '#ffd21e'; ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(cx + ldx(9, a + 140), cy + ldy(9, a + 140)); ctx.lineTo(cx, cy); ctx.lineTo(cx + ldx(9, a - 140), cy + ldy(9, a - 140));
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   // pilots (depth 0)
@@ -296,6 +325,54 @@ function drawView(ctx, vm, focus, port) {
   // nebulae, drawn over the ships: ships inside are hard to see
   drawNebulae(ctx, vm.nebulae, inView);
   ctx.restore();
+}
+
+/**
+ * A factory's own production bar, just above it on the planet: green = full production, yellow = half speed,
+ * red and blinking = stopped (no power).
+ */
+function factoryBar(ctx, s, now) {
+  const stopped = !s.active, half = s.prodFactor === 2;
+  ctx.save();
+  ctx.translate(s.x + ldx(66, s.angle), s.y + ldy(66, s.angle)); // just beyond the top of the building
+  ctx.rotate(-(s.angle - 90) * Math.PI / 180);
+  const w = 42, h = 7;
+  ctx.fillStyle = 'rgba(0,0,0,0.65)';
+  ctx.fillRect(-w / 2 - 1, -h / 2 - 1, w + 2, h + 2);
+  ctx.fillStyle = stopped ? UI_RED : half ? '#ffd21e' : '#3cdc3c';
+  ctx.fillRect(-w / 2, -h / 2, w * Math.max(0, Math.min(1, s.clock ?? 0)), h);
+  if (stopped && Math.floor(now / 400) % 2 === 0) { // blinking "no power"
+    ctx.strokeStyle = UI_RED; ctx.lineWidth = 2;
+    ctx.strokeRect(-w / 2 - 2, -h / 2 - 2, w + 4, h + 4);
+    bolt(ctx, w / 2 + 6, -7, 12, UI_RED);
+  }
+  ctx.restore();
+}
+
+/** floating "+3⚡" texts rising from power generators, once a second each */
+const powerLast = new Map();
+/** @type {{x:number,y:number,a:number,t0:number,v:number}[]} */
+const powerTexts = [];
+function powerTick(s, now) {
+  const key = Math.floor((now + ((s.id * 397) % 1000)) / 1000);
+  if (powerLast.get(s.id) === key) return;
+  const first = !powerLast.has(s.id);
+  powerLast.set(s.id, key);
+  if (!first && powerTexts.length < 200) powerTexts.push({ x: s.x, y: s.y, a: s.angle, t0: now, v: s.def.supply });
+}
+function drawPowerTexts(ctx, now) {
+  const LIFE = 1300;
+  for (let i = powerTexts.length - 1; i >= 0; i--) {
+    const f = powerTexts[i], p = (now - f.t0) / LIFE;
+    if (p >= 1) { powerTexts.splice(i, 1); continue; }
+    const d = 46 + 46 * p;
+    const x = f.x + ldx(d, f.a), y = f.y + ldy(d, f.a);
+    ctx.save();
+    ctx.globalAlpha = p < 0.15 ? p / 0.15 : 1 - (p - 0.15) / 0.85;
+    const tw = textW(ctx, `+${f.v}`, x - 10, y - 8, 15, UI_GREEN);
+    bolt(ctx, tw + 2, y - 7, 13, '#ffd21e');
+    ctx.restore();
+  }
 }
 
 /**
@@ -617,7 +694,6 @@ export function renderCouch(ctx, vm) {
 // Layout: scoreboard top-left · minimap bottom-left · key guide bottom-centre ·
 // build menu + energy bars on the right · energy numbers bottom-right.
 const PROD_TEXT = [['FULL PRODUCTION', UI_GREEN], ['HALF PRODUCTION', '#ffd21e'], ['NO PRODUCTION', UI_RED]];
-const CLOCK_COLORS = ['#3cdc3c', '#ffd21e', '#e02424'];
 
 function panel(ctx, x, y, w, h, alpha = 0.78) {
   ctx.fillStyle = `rgba(6,8,20,${alpha})`;
@@ -682,13 +758,12 @@ function keyActions(vm, mine) {
     return { up: 'scroll building selection up', down: 'scroll building selection down', left: 'walk left', right: 'walk right', x, z: 'jump' };
   }
   const jet = mine.jetpack >= 0 ? 'jetpack firing (uses energy)' : mine.res > 0 ? 'press + hold: jetpack (uses energy)' : 'jetpack — no energy';
-  if (mine.state === 'jumping') {
-    return { up: none, down: none, left: 'steer left', right: 'steer right', x: none, z: jet };
-  }
-  // drifting in space
+  // in the air (jumping or drifting): Up calls the nearest ship (you float), the jetpack then flies towards it
   let near = false;
   for (const s of vm.ships) if (Math.hypot(s.x - mine.x, s.y - mine.y) < vm.cfg.game.shipPickupRadius + s.def.radius && !s.pilotTeam) near = true;
-  return { up: near ? 'grab this ship' : 'hold: call your ships', down: none, left: 'drift left', right: 'drift right', x: none, z: jet };
+  const up = near ? 'grab this ship' : mine.callShip ? 'calling ship: you float, jetpack flies to it' : 'hold: call nearest ship + float';
+  const steer = mine.state === 'jumping' ? 'steer' : 'drift';
+  return { up, down: none, left: `${steer} left`, right: `${steer} right`, x: none, z: jet };
 }
 
 function keyCap(ctx, x, y, label, lit, color, w = 26) {
@@ -831,8 +906,6 @@ export function renderOnline(ctx, vm, me, extra = {}) {
 
   // bar scale: the top of the building menu = energyBarTop (default 200)
   const pxPerEnergy = (base - menuTop) / Math.max(1, vm.cfg.game.energyBarTop);
-  const production = Math.max(0, mine.resSupply + 1);
-  const consumption = Math.max(0, production - mine.resRate);
   const barUp = (x, w, v, c) => {
     const h = Math.min(base, Math.max(0, v * pxPerEnergy));
     ctx.fillStyle = c;
@@ -852,18 +925,34 @@ export function renderOnline(ctx, vm, me, extra = {}) {
     ctx.fillStyle = UI_RED;
     ctx.fillRect(bx0, Math.max(0, resTop + gain), resW, Math.min(resTop, -gain));
   }
-  barUp(bx0 + resW, rateW, production, UI_GREEN);
-  barUp(bx0 + resW + rateW, rateW, consumption, UI_RED);
+  // power meter: generator power (green) next to what the factories need at full speed (red), on its own scale.
+  // Lines across both: "full" at the top of the red bar, "half" at its middle — green below a line = that state.
+  {
+    const supply = Math.max(0, mine.resSupply), demand = Math.max(0, -mine.resUsage);
+    const top = Math.max(supply, demand, 6) * 1.15, hh = base - menuTop;
+    const yOf = (v) => base - (v / top) * hh;
+    const px = bx0 + resW + 2, pw = 2 * rateW - 2;
+    ctx.fillStyle = 'rgba(255,255,255,0.06)';
+    ctx.fillRect(px, menuTop, pw, hh);
+    ctx.fillStyle = UI_GREEN; ctx.fillRect(px, yOf(supply), rateW - 1, base - yOf(supply));
+    ctx.fillStyle = UI_RED; ctx.fillRect(px + rateW, yOf(demand), rateW - 1, base - yOf(demand));
+    if (demand > 0) {
+      const blink = mine.prodState === 2 && Math.floor(performance.now() / 350) % 2 === 0;
+      ctx.fillStyle = blink ? UI_RED : '#fff';
+      ctx.fillRect(px - 3, yOf(demand) - 1, pw + 6, 3); // full
+      ctx.fillStyle = '#ffd21e';
+      ctx.fillRect(px - 3, yOf(demand / 2) - 1, pw + 6, 2); // half
+    }
+  }
 
   // build menu (narrow, tall): most expensive at the top
-  const prodColor = CLOCK_COLORS[mine.prodState] || CLOCK_COLORS[0];
   order.forEach((menu, row) => {
     const i = menu - 1, b = vm.cfg.buildings[i];
     const y = menuTop + row * (rowH + 4);
     const sel = mine.selected === menu;
     const cost = mine.costs?.[i] ?? b.cost; // generators get dearer the more you own
     const afford = mine.res >= cost;
-    const clock = mine.clocks?.[i];
+    const cnt = mine.counts?.[i];
     const secs = cycleSeconds(b);
     panel(ctx, mx, y, mw, rowH, sel ? 0.9 : 0.72);
     if (sel) {
@@ -897,17 +986,15 @@ export function renderOnline(ctx, vm, me, extra = {}) {
       guiIcon(ctx, i, nx, ly - 2, 20);
       text(ctx, `${secs.toFixed(1)}s`, nx + 24, ly, 15, '#9cf');
     }
-    // production clock inside the box on the right, once at least one is built
-    if (clock && clock.n > 0) {
-      if (secs !== null) {
-        const cx = mx + mw - 18, ccy = y + 10, ch = rowH - 20;
-        ctx.fillStyle = 'rgba(255,255,255,0.1)';
-        ctx.fillRect(cx, ccy, 10, ch);
-        ctx.fillStyle = prodColor;
-        const fh = Math.max(0, Math.min(1, clock.p)) * ch;
-        ctx.fillRect(cx, ccy + ch - fh, 10, fh);
+    // what I have: buildings of this type (top right) and, for factories, their ships flying now (bottom right)
+    if (cnt) {
+      text(ctx, `×${cnt.n}`, mx + mw - 10, y + 10, 15, cnt.n ? '#fff' : '#667', 'right');
+      if (b.buildUnit) {
+        const sx = mx + mw - 10, sy = y + rowH - 24;
+        const tw = ctx.measureText ? (ctx.font = `bold 15px ${FONT}`, ctx.measureText(String(cnt.ships)).width) : 10;
+        text(ctx, String(cnt.ships), sx, sy, 15, cnt.ships ? '#9cf' : '#667', 'right');
+        guiIcon(ctx, i, sx - tw - 22, sy - 2, 18);
       }
-      text(ctx, `×${clock.n}`, mx + mw - (secs !== null ? 24 : 10), y + rowH - 22, 14, '#fff', 'right');
     }
   });
 
@@ -926,9 +1013,24 @@ export function renderOnline(ctx, vm, me, extra = {}) {
     bolt(ctx, xx + 2, y + 1, 12, c);
     text(ctx, '/s', xx + 13, y, size, c);
   };
-  line(ey + 72, 'production', `+${production.toFixed(1)}`, UI_GREEN);
-  line(ey + 94, 'consumption', `-${consumption.toFixed(1)}`, UI_RED);
-  line(ey + 118, 'net', `${mine.resRate >= 0 ? '+' : ''}${mine.resRate.toFixed(1)}`, mine.resRate >= 0 ? UI_GREEN : UI_RED);
+  // power: generators against what the factories need; what to build when it's short
+  const supply = Math.max(0, mine.resSupply), demand = Math.max(0, -mine.resUsage);
+  text(ctx, 'power', ex + 12, ey + 70, 14, '#aaa');
+  const px2 = textW(ctx, String(supply), ex + 110, ey + 70, 14, UI_GREEN);
+  textW(ctx, ` / ${demand}`, px2, ey + 70, 14, demand > supply ? UI_RED : '#ddd');
+  line(ey + 92, 'net energy', `${mine.resRate >= 0 ? '+' : ''}${mine.resRate.toFixed(1)}`, mine.resRate >= 0 ? UI_GREEN : UI_RED);
+  const per = vm.cfg.buildings.find((b) => b.name === 'generator')?.supply || 3;
+  const needHalf = Math.max(0, Math.ceil((demand / 2 - supply) / per)), needFull = Math.max(0, Math.ceil((demand - supply) / per));
+  const gens = (n) => `${n} generator${n === 1 ? '' : 's'}`;
+  const hint = mine.prodState === 2 ? [`STOPPED: +${gens(needHalf)}`, UI_RED]
+    : mine.prodState === 1 ? [`HALF: +${gens(needFull)} → full`, '#ffd21e'] : ['all at full speed', '#8a8'];
+  fitText(ctx, hint[0], ex + 12, ey + 118, 14, hint[1], ew - 22);
+  if (mine.prodState === 2) { // red frame around the energy panel while production is stopped
+    ctx.save();
+    ctx.strokeStyle = UI_RED; ctx.lineWidth = 3; ctx.globalAlpha = 0.5 + 0.5 * Math.sin(performance.now() / 160);
+    ctx.strokeRect(ex + 1, ey + 1, ew - 2, energyH - 2);
+    ctx.restore();
+  }
 
   // minimap (bottom-left, keeps the arena's aspect ratio)
   const mmW = vm.players > 2 ? 300 : 420, mmH = Math.round(mmW * vm.H / vm.W);

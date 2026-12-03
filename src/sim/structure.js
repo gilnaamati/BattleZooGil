@@ -21,6 +21,7 @@ export class Structure {
     this.hp = def.hp;
     this.active = true;
     this.prodFactor = 1;
+    this.clock = 0; // own production clock 0..1 (factories: next ship, towers: next shot), starts when built
     this.radius = STRUCTURE_RADIUS;
     this.dead = false;
     // factory

@@ -8,7 +8,7 @@ import { loadAssets, drawSprite } from './assets.js';
 import { initInput, readPlayer, readOnline, heldKeys, isHeld, keyPressed, clearPressed, gamepads, padPressedAny, latchPads, endTick, typing } from './input.js';
 import { renderCouch, renderOnline, renderSpectator, spectatorMinimapRect, addEffects, addMessages, stepEffects, clearEffects, text as drawText, W, H, COLORS, TEAM_NAMES } from './render.js';
 import { fromWorld } from './viewmodel.js';
-import { unlockAudio, play, toggleMute } from './audio.js';
+import { unlockAudio, play, toggleMute, alertTone } from './audio.js';
 import { NetClient, defaultServerUrl, normalizeServer } from './net.js';
 import { loadOverrides, saveOverrides, countChanged, currentConfig } from './params.js';
 import { spec, initSpectator, toggleSpectator, resetSpectator, setSpectatorMap, panScreen, spectatorView } from './spectator.js';
@@ -70,6 +70,7 @@ function syncView() {
 /** @param {any[]} events @param {{x:number,y:number}[]} listeners */
 function playSounds(events, listeners) {
   for (const e of events) {
+    if (e.type === 'message' && e.alert) alertTone(e.alert);
     if (e.type !== 'sound') continue;
     let d = Infinity;
     for (const p of listeners) d = Math.min(d, Math.hypot(p.x - e.x, p.y - e.y));

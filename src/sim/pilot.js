@@ -45,6 +45,14 @@ export class Pilot {
     this.jetpack = false; // firing this frame (for drawing)
     /** @type {number|null} push direction fixed when the jetpack started ('feet' mode) */
     this.jetpackLock = null;
+    /** @type {Planet|null} 'smart' jetpack: the planet it pushes away from (launch planet, then the one you fall into) */
+    this.jetFrom = null;
+    /** @type {number|null} current push direction while firing (turns smoothly) */
+    this.jetDir = null;
+    this.jetWant = 90; // 'smart' aim before smoothing
+    this.jetAim = -1; // where the jetpack would push now (degrees), -1 on a planet or ship (for drawing)
+    /** @type {Ship|null} the ship called with Up in the air (only it comes to pick you up) */
+    this.callShip = null;
     /** @type {Ship|null} null = not on a ship (legacy: my_ship = self) */
     this.ship = null;
     this.selected = 1; // building menu 1..6
@@ -159,6 +167,7 @@ export class Pilot {
         if (c.left) a += this.g.playerSpaceMoveSpeed;
         if (c.right) a -= this.g.playerSpaceMoveSpeed;
         this.jumpAngle = this.imageAngle + 90 + a;
+        this.jetFrom = this.pusher; // the jetpack pushes away from the planet you jumped from
         this.jumpTimer = this.g.jumpFrames;
         this.spaceDownTime = 0;
         this.state = 'jumping';
@@ -186,20 +195,61 @@ export class Pilot {
       this.state = 'jumping';
     }
 
+    // calling a ship: hold Up in the air → your nearest ship (in pickupOrderRange) is picked and comes for you,
+    // and you float (less gravity, damped speed). Released, landed or aboard → nobody comes.
+    const inAir = !this.ship && this.state !== 'on_planet';
+    if (inAir && c.up) {
+      const cs = this.callShip;
+      if (!cs || cs.dead || cs.hp <= 0 || cs.pilotRef || cs.team !== this.team ||
+        pdist(cs.x, cs.y, this.x, this.y) > this.g.pickupOrderRange * 1.2) this.callShip = world.nearestOwnShip(this, this.g.pickupOrderRange);
+      this.xVec *= this.g.callFallFactor; this.yVec *= this.g.callFallFactor;
+      this.hspeed *= this.g.callDamp; this.vspeed *= this.g.callDamp;
+    } else this.callShip = null;
+
+    // 'smart' jetpack target: away from the planet you jumped from, until you're clearly falling into another one
+    // (its surface much closer and you're closing in on it) — then away from that one. Towards a called ship.
+    if (inAir) {
+      const surf = (pl) => pdist(this.x, this.y, pl.x, pl.y) - pl.size / 2;
+      if (!this.jetFrom) this.jetFrom = nearest;
+      if (nearest && this.jetFrom && nearest !== this.jetFrom) {
+        const closing = (nearest.x - this.x) * this.hspeed + (nearest.y - this.y) * this.vspeed > 0;
+        const sn = surf(nearest);
+        if (closing && (sn < surf(this.jetFrom) * this.g.jetpackSwitchRatio || sn < this.g.jetpackSwitchDistance)) this.jetFrom = nearest;
+      }
+      const cs = c.up ? this.callShip : null;
+      this.jetWant = cs ? pdir(this.x, this.y, cs.x, cs.y)
+        : this.jetFrom ? pdir(this.jetFrom.x, this.jetFrom.y, this.x, this.y) : 90;
+      this.jetAim = this.g.jetpackDirection === 'smart' || cs ? this.jetWant : -1;
+    } else {
+      this.jetFrom = this.state === 'on_planet' ? this.pusher : null;
+      this.jetAim = -1;
+    }
+
     // jetpack: hold jump in the air after a fresh press; burns reserve energy; when the energy runs out
     // it stays off until jump is released and pressed again
     this.jetpack = false;
-    if (!c.jump || this.ship) { this.jetpackArmed = false; this.jetpackLock = null; }
+    if (!c.jump || this.ship) { this.jetpackArmed = false; this.jetpackLock = null; this.jetDir = null; }
     if (this.jetpackArmed && this.state !== 'on_planet') {
       if (this.res <= 0) {
         this.jetpackArmed = false;
         this.jetpackLock = null;
       } else {
-        // 'feet': push away from the feet (= away from the planet you are falling to) as they were when
-        // the jetpack started, and keep that direction until jump is released
         let dir = 90; // screen up
-        if (this.g.jetpackDirection !== 'screen' && nearest) dir = pdir(nearest.x, nearest.y, this.x, this.y);
-        if (this.g.jetpackDirection === 'feet') { if (this.jetpackLock == null) this.jetpackLock = dir; else dir = this.jetpackLock; }
+        const mode = this.g.jetpackDirection;
+        if (mode === 'smart' || (this.callShip && c.up)) {
+          // aim where it should push, then turn towards that smoothly
+          const want = this.jetWant;
+          if (this.jetDir == null) this.jetDir = want;
+          else {
+            const t = this.g.jetpackTurnRate, diff = ((want - this.jetDir + 540) % 360) - 180;
+            this.jetDir = (this.jetDir + Math.max(-t, Math.min(t, diff)) + 360) % 360;
+          }
+          dir = this.jetDir;
+        } else {
+          // 'feet': push away from the feet as they were when the jetpack started, kept until jump is released
+          if (mode !== 'screen' && nearest) dir = pdir(nearest.x, nearest.y, this.x, this.y);
+          if (mode === 'feet') { if (this.jetpackLock == null) this.jetpackLock = dir; else dir = this.jetpackLock; }
+        }
         this.xVec += ldx(this.g.jetpackForce, dir);
         this.yVec += ldy(this.g.jetpackForce, dir);
         this.res = Math.max(0, this.res - this.g.jetpackCost);
@@ -210,10 +260,10 @@ export class Pilot {
       this.jetpackLock = null;
     }
 
-    // grab a nearby ship: in space, Up held, jump not held
-    if (!this.ship && !c.jump && this.state === 'in_space' && c.up) {
+    // grab a nearby ship (any team — boarding an enemy captures it): in the air with Up held, jetpack or not
+    if (!this.ship && this.state !== 'on_planet' && c.up) {
       const s = world.nearestShip(this.x, this.y, this.g.shipPickupRadius);
-      if (s && s.hp > 0 && !s.pilotRef) world.boardShip(this, s);
+      if (s && s.hp > 0 && !s.pilotRef) { world.boardShip(this, s); this.callShip = null; }
     }
   }
 
@@ -300,6 +350,13 @@ export class Pilot {
     if (this.res >= this.resMax) this.res = Math.round(this.resMax);
   }
 
+  /** Power generators still needed for half and for full production (0 when already there). */
+  generatorsNeeded(/** @type {World} */ world) {
+    const per = world.cfg.buildings.find((b) => b.name === 'generator')?.supply || 3;
+    const s = this.resSupply, u = this.resUsage; // u is negative (upkeep)
+    return { half: Math.max(0, Math.ceil(-(s + u / 2) / per)), full: Math.max(0, Math.ceil(-(s + u) / per)) };
+  }
+
   /** End step: count_res (income, upkeep, production state), ship repair, planet count. */
   endStep(/** @type {World} */ world) {
     if (--this.resTimer <= 0) { this.resTimer = 60; this.addRes(); }
@@ -314,10 +371,19 @@ export class Pilot {
       let supply = 0, usage = 0;
       for (const s of mine) { if (s.def.name === 'generator') supply += s.def.supply; else usage += s.def.supply; }
       this.resSupply = supply; this.resUsage = usage;
+      const was = this.prodState;
       if (mine.length) {
         if (supply + usage / 2 < 0) { this.prodState = 2; this.prodFactor = 2; }
         else if (supply + usage < 0) { this.prodState = 1; this.prodFactor = 2; }
         else { this.prodState = 0; this.prodFactor = 1; }
+      }
+      if (this.prodState !== was) {
+        const need = this.generatorsNeeded(world);
+        const gens = (n) => `${n} POWER GENERATOR${n === 1 ? '' : 'S'}`;
+        const msg = this.prodState === 2 ? [`PRODUCTION STOPPED! BUILD ${gens(need.half)}`, 'red', 'down']
+          : this.prodState === 1 ? [`HALF PRODUCTION: ${gens(need.full)} MORE FOR FULL`, 'yellow', was === 0 ? 'down' : 'up']
+            : ['FULL PRODUCTION', 'green', 'up'];
+        world.emit({ type: 'message', team: this.team, text: msg[0], color: msg[1], alert: msg[2] });
       }
     }
     for (const s of mine) {

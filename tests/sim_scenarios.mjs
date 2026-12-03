@@ -60,18 +60,22 @@ for (let i = 0; i < 4; i++) w.spawnShip('bird_ship', 1, target.x - 900, target.y
 for (let i = 0; i < 2500 && !target.dead; i++) w.step([mk(), mk()]);
 ok(target.dead, 'bird bombers destroy a red generator');
 
-// 6b. production clock: buildings of one type produce together; menu wraps around
+// 6b. every factory has its own production clock, starting when it is built; menu wraps around
 w = new World({ seed: 21 });
 for (let i = 0; i < 300; i++) w.step([mk(), mk()]);
 {
   const p = w.pilots[0];
   p.res = 999;
   w.buildStructure(p, BUILDINGS[0]); // generator
-  for (let k = 0; k < 2; k++) { p.selected = 2; const s = p.buildSlot(); w.buildStructure(p, BUILDINGS[1]); w.structures.at(-1).x += 60 * (k + 1); }
-  const before = w.ships.length;
-  let firstWave = -1;
-  for (let f = 0; f < 200 && firstWave < 0; f++) { w.step([mk(), mk()]); if (w.ships.length > before) firstWave = w.ships.length - before; }
-  ok(firstWave === 2 && w.clocks[1].eye_factory < 0.2, `two eye factories spawn on the same frame (wave=${firstWave})`);
+  w.buildStructure(p, BUILDINGS[1]); const fa = w.structures.at(-1); fa.x += 60;
+  for (let f = 0; f < 60; f++) w.step([mk(), mk()]);
+  w.buildStructure(p, BUILDINGS[1]); const fb = w.structures.at(-1); fb.x += 120;
+  const spawns = [];
+  const before = new Set(w.ships.map((s) => s.id));
+  for (let f = 0; f < 260; f++) { w.step([mk(), mk()]); for (const s of w.ships) if (!before.has(s.id)) { before.add(s.id); spawns.push(f + 60); } }
+  const cyc = BUILDINGS[1].buildTime;
+  ok(spawns.length === 2 && Math.abs(spawns[0] - cyc) <= 2 && Math.abs(spawns[1] - (cyc + 60)) <= 2,
+    `each eye factory spawns a full cycle (${cyc} frames) after it was built: ships at frames ${spawns.join(', ')} (built at 0 and 60)`);
   p.selected = 6; w.step([mk({ down: true }), mk()]);
   const wrapDown = p.selected; w.step([mk(), mk()]); w.step([mk({ up: true }), mk()]);
   ok(wrapDown === 1 && p.selected === 6, `build menu wraps (down from 6 -> ${wrapDown}, up from 1 -> ${p.selected})`);
@@ -111,9 +115,9 @@ for (let i = 0; i < 300; i++) w.step([mk(), mk()]);
   ok(pp.res < 50 && pp.jetpack, 'a fresh press restarts it');
 }
 
-// 9b. jetpack direction is fixed when it starts ('feet'): away from the planet you were falling to
+// 9b. jetpack direction is fixed when it starts ('feet' mode): away from the planet you were falling to
 {
-  const ww = new World({ seed: 33 });
+  const ww = new World({ seed: 33, cfg: makeConfig({ game: { jetpackDirection: 'feet' } }) });
   const pp = ww.pilots[0];
   const pl = ww.planets[0];
   pp.x = pl.x + pl.size / 2 + 250; pp.y = pl.y; pp.res = 100; pp.state = 'in_space'; // to the right of planet 0
@@ -125,6 +129,78 @@ for (let i = 0; i < 300; i++) w.step([mk(), mk()]);
   ww.step([mk(), mk()]); ww.step([mk({ jump: true }), mk()]); // release and press again: new direction from the feet
   ok(Math.abs(d0) < 20 || Math.abs(d0 - 360) < 20, `jetpack pushes away from the planet below the feet (${Math.round(d0)}°)`);
   ok(kept === d0 && Math.abs(pp.jetpackDir - 90) < 20, `direction stays ${Math.round(kept)}° while held, a fresh press pushes against the new feet (${Math.round(pp.jetpackDir)}°)`);
+}
+
+// 9c. 'smart' jetpack (default): away from the planet you jumped from; when you fall into another one, away from
+// that one; it turns smoothly
+{
+  const angDiff = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
+  const awayFrom = (pl, x, y) => Math.atan2(-(y - pl.y), x - pl.x) * 180 / Math.PI;
+  let launchOk = 0, runs = 0, jetFrames = 0, into = 0;
+  for (let seed = 1; seed <= 12; seed++) for (const steer of ['left', '', 'right']) {
+    const ww = new World({ seed, players: 3, mapStyle: 'random' });
+    const pp = ww.pilots[0];
+    pp.res = 400; pp.resMax = 400;
+    for (let f = 0; f < 60; f++) ww.step([mk(), mk(), mk()]);
+    const A = pp.pusher;
+    if (!A) continue;
+    runs++;
+    let first = true;
+    for (let f = 0; f < 60 * 6; f++) {
+      ww.step([f === 0 ? mk({ jump: true, [steer || 'up']: !!steer }) : f < 8 ? mk() : mk({ jump: true }), mk(), mk()]);
+      if (!pp.jetpack) continue;
+      jetFrames++;
+      if (first) { first = false; if (angDiff(pp.jetpackDir, awayFrom(A, pp.x, pp.y)) < 20) launchOk++; }
+      let P = null, ps = 1e9;
+      for (const q of ww.planets) { const d = Math.hypot(q.x - pp.x, q.y - pp.y) - q.size / 2; if (d < ps) { ps = d; P = q; } }
+      const closing = (P.x - pp.x) * pp.hspeed + (P.y - pp.y) * pp.vspeed > 0;
+      if (ps < 200 && closing && angDiff(pp.jetpackDir, awayFrom(P, pp.x, pp.y)) > 90) into++;
+      if (f > 20 && pp.state === 'on_planet') break;
+    }
+  }
+  ok(launchOk === runs, `smart jetpack: first push is away from the planet you jumped from (${launchOk}/${runs} jumps)`);
+  ok(into / jetFrames < 0.01, `smart jetpack: almost never pushes into a planet you're falling into (${into}/${jetFrames} frames, ${(100 * into / jetFrames).toFixed(2)} %)`);
+  // falling into another planet: the push turns to point away from it
+  const ww = new World({ seed: 34 });
+  const pp = ww.pilots[0];
+  const [A, B] = ww.planets;
+  pp.res = 200; pp.jetFrom = A; pp.state = 'in_space';
+  pp.x = B.x + B.size / 2 + 150; pp.y = B.y; pp.hspeed = -3; pp.vspeed = 0; // 150 px right of B, falling into it
+  ww.step([mk({ jump: true }), mk()]);
+  for (let f = 0; f < 25; f++) ww.step([mk({ jump: true }), mk()]);
+  ok(pp.jetFrom === B && angDiff(pp.jetpackDir, awayFrom(B, pp.x, pp.y)) < 25, `falling into another planet: the jetpack pushes away from it (${Math.round(angDiff(pp.jetpackDir, awayFrom(B, pp.x, pp.y)))}° off)`);
+}
+
+// 9e. calling a ship: hold Up in the air → your nearest ship comes (only that one), you float, a line shows it;
+// nothing comes until Up is pressed
+{
+  let boarded = 0, runs = 0, cameEarly = 0, others = 0;
+  for (let seed = 1; seed <= 20; seed++) {
+    const ww = new World({ seed, players: 2 });
+    ww.structures = []; ww.ships = [];
+    const pp = ww.pilots[0];
+    for (let f = 0; f < 60; f++) ww.step([mk(), mk()]);
+    const pl = pp.pusher;
+    if (!pl) continue;
+    const up = Math.atan2(pp.y - pl.y, pp.x - pl.x);
+    const a = up + (ww.rng.random(2) - 1) * 1.2, r = 300 + ww.rng.random(500);
+    const sx = pp.x + Math.cos(a) * r, sy = pp.y + Math.sin(a) * r;
+    const fx = pp.x + Math.cos(a) * (r + 900), fy = pp.y + Math.sin(a) * (r + 900);
+    if (ww.outsideArena(sx, sy, 0) || ww.outsideArena(fx, fy, 0)) continue;
+    const near = ww.spawnShip('dog_ship', 1, sx, sy, null);
+    const far = ww.spawnShip('dog_ship', 1, fx, fy, null); // further away along the same line: must stay put
+    runs++;
+    for (let f = 0; f < 20; f++) { ww.step([mk(), mk()]); if (near.state === 'picking_up') cameEarly++; }
+    for (let f = 0; f < 60 * 8 && !pp.ship; f++) {
+      ww.step([f === 0 ? mk({ jump: true }) : mk({ up: true }), mk()]);
+      if (far.state === 'picking_up') others++;
+      if (f > 10 && pp.state === 'on_planet') break;
+    }
+    if (pp.ship) boarded++;
+  }
+  ok(cameEarly === 0, 'ships do not come before Up is pressed');
+  ok(others === 0, 'only the called (nearest) ship comes');
+  ok(boarded >= runs * 0.8, `jump + hold Up: boarded the called ship ${boarded}/${runs} times (ships 300–800 px away)`);
 }
 
 // 9d. player aura: own ships near their pilot don't age and fire faster; leaving resets their life (or not)

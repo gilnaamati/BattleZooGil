@@ -12,11 +12,6 @@ export const PUBLIC_SERVER = 'wss://battlezoo.onrender.com/ws';
 const INTERP_FRAMES = 7; // render ~117 ms behind the newest server state (snapshots come every 3 frames)
 
 const lerp = (a, b, t) => a + (b - a) * t;
-/** interpolate production clocks; a wrap-around (cycle completed) jumps instead of running backwards */
-const clockLerp = (ca, cb, t) => cb.map((c, i) => {
-  const p0 = ca[i] ? ca[i][0] : c[0];
-  return { p: c[0] >= p0 ? lerp(p0, c[0], t) : c[0], n: c[1] };
-});
 const lerpAngle = (a, b, t) => { let d = ((b - a) % 360 + 540) % 360 - 180; return a + d * t; };
 
 /** Work out the WebSocket URL: ?server=..., saved setting, or the page's own host. */
@@ -221,9 +216,9 @@ export class NetClient {
         res: q[9], resMax: q[10], resRate: q[11], resSupply: q[12], resUsage: q[13], prodState: q[14], planets: q[15],
         selected: q[16], ghost: g ? { x: g[0], y: g[1], angle: g[2] } : null,
         ship: shipRow ? { name: SHIP_TYPES[shipRow[1]], hp: shipRow[6] } : null,
-        clocks: q[0] === this.team ? clockLerp(a.ck, b.ck, t) : undefined,
+        counts: q[0] === this.team ? (b.ck || []).map((c) => ({ n: c[0], ships: c[1] })) : undefined,
         costs: q[0] === this.team && b.co ? b.co : undefined,
-        jetpack: q[18] ?? -1,
+        jetpack: q[18] ?? -1, callShip: q[19] || 0, jetAim: q[20] ?? -1,
       };
     });
     const ships = [];
@@ -238,8 +233,13 @@ export class NetClient {
       projectiles.push({ def: cfg.bullets[BULLET_TYPES[q[1]]], team: q[2], x: lerp(p[3], q[3], t), y: lerp(p[4], q[4], t),
         direction: lerpAngle(p[5], q[5], t), wiggle: q[6] });
     }
-    const structures = b.st.map((q) => ({ def: cfg.buildings[q[1]], team: q[2], x: q[3], y: q[4], angle: q[5], hp: q[6],
-      active: !!q[7], gunDir: q[8] }));
+    const stA = new Map(a.st.map((q) => [q[0], q]));
+    const structures = b.st.map((q) => {
+      const o = stA.get(q[0]);
+      const c0 = o ? o[9] : q[9], c1 = q[9] ?? 0; // production clock: interpolate, but jump when it wraps around
+      return { id: q[0], def: cfg.buildings[q[1]], team: q[2], x: q[3], y: q[4], angle: q[5], hp: q[6],
+        active: !!q[7], gunDir: q[8], clock: (c1 >= c0 ? lerp(c0, c1, t) : c1) / 100, prodFactor: q[10] ? 2 : 1 };
+    });
     // planets drift and spin: interpolate their positions too
     this.planetsStatic.forEach((p, i) => {
       const q = b.pp[i], o = a.pp[i] || q;

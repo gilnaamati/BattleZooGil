@@ -54,16 +54,9 @@ export class World {
     this.winner = 0;
     /** @type {'share'|'time'|''} how the match was won */
     this.winReason = '';
-    /**
-     * Production clocks: clocks[team][buildingName] = progress 0..1. All buildings of one type owned by a
-     * team produce together when their clock fills (factories spawn a ship, towers fire).
-     * @type {Record<number, Record<string, number>>}
-     */
-    this.clocks = {};
     /** @type {Record<number, {shipsBuilt:number, shipsLost:number, buildingsBuilt:number, buildingsLost:number}>} */
     this.stats = {};
     for (let t = 1; t <= players; t++) this.addPilot(t, map.spawns[t - 1]);
-    this.clocks[0] = {}; // neutral towers
     /** @type {import('./nebula.js').NebulaCircle[]} nebula strips (chains of circles) */
     this.nebulae = [];
     /** @type {import('./nebula.js').NebulaBox[]} */
@@ -181,7 +174,6 @@ export class World {
   }
 
   addPilot(team, sp) {
-    this.clocks[team] = {};
     this.stats[team] = { shipsBuilt: 0, shipsLost: 0, buildingsBuilt: 0, buildingsLost: 0 };
     const pilot = new Pilot(this._id++, team, sp.x, sp.y, this.cfg);
     if (this.menuOrder) pilot.menuOrder = this.menuOrder;
@@ -360,36 +352,22 @@ export class World {
     return null;
   }
 
+  /**
+   * Every factory and tower has its own production clock (Structure.clock, 0..1) that starts when it is built:
+   * a factory spawns a ship when its clock fills, a tower fires. Half production = half speed, no production =
+   * frozen (towers keep going when towersIgnoreProduction). Neutral towers always run at full speed.
+   */
   tickProduction() {
-    // neutral towers fire at full speed on their own clock
-    const neutral = this.structures.filter((s) => s.team === 0 && !s.dead && s.def.isGun);
-    if (neutral.length) {
-      const c = (this.clocks[0] ||= {});
-      const frames = World.cycleFrames(neutral[0].def);
-      c.turret = (c.turret || 0) + (frames ? 1 / frames : 0);
-      if (c.turret >= 1) { c.turret -= 1; for (const s of neutral) s.produce(this); }
-    }
-    for (const p of this.pilots) {
-      const clocks = this.clocks[p.team];
-      /** @type {Record<string, import('./structure.js').Structure[]>} */
-      const byType = {};
-      for (const s of this.structures) {
-        if (s.team !== p.team || s.dead) continue;
-        (byType[s.def.name] ||= []).push(s);
-      }
-      for (const name of Object.keys(clocks)) if (!byType[name]) delete clocks[name]; // last one gone: reset
-      for (const [name, list] of Object.entries(byType)) {
-        const frames = World.cycleFrames(list[0].def);
-        if (!frames) continue;
-        if (!(name in clocks)) clocks[name] = 0; // clock starts when the first building of a type appears
-        const free = list[0].def.isGun && this.cfg.game.towersIgnoreProduction; // towers have no upkeep
-        if (p.prodState === 2 && !free) continue; // no production: frozen
-        clocks[name] += 1 / (frames * (free ? 1 : p.prodFactor)); // half production: half speed
-        if (clocks[name] >= 1) {
-          clocks[name] -= 1;
-          for (const s of list) s.produce(this);
-        }
-      }
+    const owner = new Map(this.pilots.map((p) => [p.team, p]));
+    for (const s of this.structures) {
+      if (s.dead) continue;
+      const frames = World.cycleFrames(s.def);
+      if (!frames) continue;
+      const p = owner.get(s.team);
+      const free = !p || (s.def.isGun && this.cfg.game.towersIgnoreProduction); // neutral, or a tower without upkeep
+      if (!free && p.prodState === 2) continue; // no production: frozen
+      s.clock += 1 / (frames * (free ? 1 : p.prodFactor)); // half production: half speed
+      if (s.clock >= 1) { s.clock -= 1; s.produce(this); }
     }
   }
 
@@ -399,6 +377,17 @@ export class World {
     for (const p of this.planets) {
       const d = pdist(e.x, e.y, p.x, p.y) - p.size / 2;
       if (d <= bd) { bd = d; best = p; }
+    }
+    return best;
+  }
+
+  /** The pilot's nearest own, unpiloted ship within range (for calling a pick-up). */
+  nearestOwnShip(pilot, range) {
+    let best = null, bd = range;
+    for (const s of this.ships) {
+      if (s.team !== pilot.team || s.pilotRef || s.dead || s.hp <= 0) continue;
+      const d = pdist(pilot.x, pilot.y, s.x, s.y);
+      if (d < bd) { bd = d; best = s; }
     }
     return best;
   }

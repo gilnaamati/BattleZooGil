@@ -27,6 +27,24 @@ export function unlockAudio() {
 
 export function toggleMute() { muted = !muted; if (master) master.gain.value = muted ? 0 : 0.6; return muted; }
 
+/** A short synthesized two-note alert: 'down' (falling, a warning) or 'up' (rising, all good again). */
+export function alertTone(kind) {
+  if (!ctx || !master || muted) return;
+  const now = ctx.currentTime;
+  if (lastPlayed['alert'] && now - lastPlayed['alert'] < 0.4) return;
+  lastPlayed['alert'] = now;
+  const notes = kind === 'down' ? [660, 440] : [440, 660];
+  notes.forEach((f, i) => {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = 'square'; o.frequency.value = f;
+    const t = now + i * 0.14;
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.12, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
+    o.connect(g).connect(master); o.start(t); o.stop(t + 0.14);
+  });
+}
+
 /** @param {string} name @param {number} vol 0..1 */
 export function play(name, vol = 1) {
   if (!ctx || !master || muted || vol <= 0.02) return;

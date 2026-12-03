@@ -130,8 +130,13 @@ export const GAME = {
   ySlowDownAddition: 5,
   jetpackForce: 0.43, // acceleration per frame while the jetpack fires
   jetpackCost: 0.6, // reserve energy per frame (36 per second)
-  jetpackDirection: 'feet', // 'feet' = away from your feet when you press (fixed while held), 'planet' = always away from the nearest planet, 'screen' = up on screen
-  shipPickupRadius: 80,
+  jetpackDirection: 'smart', // 'smart' = away from the planet you jumped from until you fall into another one, then away from that; 'feet' = away from your feet when you press (fixed while held); 'planet' = always away from the nearest planet; 'screen' = up on screen
+  jetpackSwitchRatio: 0.6, // 'smart': switch to a new planet when its surface is this much closer than the current one's (and you're closing in)
+  jetpackSwitchDistance: 250, // 'smart': … or when you're closing in on it and its surface is nearer than this
+  jetpackTurnRate: 8, // degrees per frame the jetpack push can turn while firing (no snapping)
+  shipPickupRadius: 130, // grab a ship this close (was 80)
+  callFallFactor: 0.15, // holding Up in the air: gravity is multiplied by this (you float while your ship comes)
+  callDamp: 0.97, // … and your speed is multiplied by this every frame
   drag: 0.99,
   // ---- ships
   turnDrag: 0.8,
@@ -141,7 +146,7 @@ export const GAME = {
   roomMinWrap: 300, // ships further than this outside the arena die
   hitTestInterval: 3,
   structureRadius: 40, // min distance between buildings
-  pickupOrderRange: 500,
+  pickupOrderRange: 1500, // holding Up in the air picks your nearest ship within this range; only that ship comes (was 500, any ship)
   followOrderRange: 500,
   // ---- AI players
   aiTuningSet: 'auto', // AI style numbers: 'auto' = set 1 (1-vs-1) with 2 players, set 2 (free-for-all) with 3+; '1'; '2'

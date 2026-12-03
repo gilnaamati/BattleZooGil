@@ -246,12 +246,20 @@ export class Ship {
     if (!this.checkFollow(world)) { this.ctl.up = false; this.state = 'ready'; }
   }
 
+  /** Fly to the pilot who called me: aim where they will be, and brake near them so I don't overshoot. */
   aiPickup(world) {
     const cap = this.captain(world);
-    if (!cap) { this.state = 'ready'; return; }
-    const { diff } = this.steerTo(cap.x, cap.y, this.def.turnAccel);
-    if (Math.abs(diff) < 5 && this.speed < this.def.maxSpeed) this.ctl.up = true;
-    if (!this.checkPickup(world)) { this.ctl.up = false; this.state = 'ready'; }
+    if (!cap || !this.checkPickup(world)) { this.state = 'ready'; return; }
+    const d = this.def;
+    const dist0 = pdist(this.x, this.y, cap.x, cap.y);
+    const closing = Math.max(2, this.speed + Math.hypot(cap.hspeed, cap.vspeed));
+    const t = Math.min(30, dist0 / closing); // lead: where the pilot will be when we meet
+    const tx = cap.x + cap.hspeed * t, ty = cap.y + cap.vspeed * t;
+    const { diff, dist } = this.steerTo(tx, ty, d.turnAccel);
+    const stop = (this.speed * this.speed) / (2 * Math.max(0.05, d.accel)) + 40; // braking distance + margin
+    const slowFor = Math.abs(diff) > 45 && this.speed > 2; // slow down to turn tighter
+    if ((dist < stop || slowFor) && this.speed > 1.5) this.ctl.down = true;
+    else if (Math.abs(diff) < 15 && this.speed < d.maxSpeed) this.ctl.up = true;
   }
 
   /** ai_check_follow: my captain is flying a ship fast nearby -> escort it */
@@ -263,6 +271,6 @@ export class Ship {
   /** ai_check_pickup: my captain floats in space holding Up -> come and get him */
   checkPickup(world) {
     const cap = this.captain(world);
-    return !!(cap && !cap.ship && cap.ctl && cap.ctl.up && cap.state === 'in_space' && pdist(cap.x, cap.y, this.x, this.y) < this.g.pickupOrderRange);
+    return !!(cap && cap.callShip === this && !cap.ship && cap.ctl && cap.ctl.up);
   }
 }
