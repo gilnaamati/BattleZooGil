@@ -7,7 +7,7 @@
 export const SPRITES = {};
 
 const NEEDED = [
-  'spr_bat', 'spr_bird', 'spr_bird_factory', 'spr_bomb', 'spr_bullet', 'spr_elephant', 'spr_fish',
+  'spr_bat', 'spr_bird', 'spr_bird_open', 'spr_bird_factory', 'spr_bomb', 'spr_bullet', 'spr_elephant', 'spr_fish',
   'spr_fish_factory', 'spr_fly', 'spr_fly_factory', 'spr_gui', 'spr_gun_mount', 'spr_house',
   'spr_map_planet', 'spr_map_ship', 'spr_missile', 'spr_octo', 'spr_octo_factory', 'spr_planet_purple2',
   'spr_prod', 'spr_select_circle',

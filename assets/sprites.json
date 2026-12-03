@@ -15,6 +15,14 @@
   "frames": 2,
   "cols": 1
  },
+ "spr_bird_open": {
+  "w": 67,
+  "h": 33,
+  "ox": 30,
+  "oy": 14,
+  "frames": 2,
+  "cols": 1
+ },
  "spr_bird_factory": {
   "w": 76,
   "h": 54,
