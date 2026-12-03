@@ -321,7 +321,7 @@ export class Pilot {
       }
     }
     for (const s of mine) {
-      s.active = this.prodState !== 2;
+      s.active = this.prodState !== 2 || (s.def.isGun && this.g.towersIgnoreProduction);
       s.prodFactor = this.prodFactor;
       if (s.def.name === 'generator') rate += s.def.supply;
       else if (s.active) rate += s.def.supply / this.prodFactor;

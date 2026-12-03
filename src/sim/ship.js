@@ -5,6 +5,9 @@ import { ldx, ldy, pdir, pdist, compareAngles } from './gm.js';
 /** @typedef {import('./world.js').World} World */
 /** @typedef {import('./pilot.js').Pilot} Pilot */
 
+/** px/frame a charging bomber may drift at and still count as standing still */
+const CREEP = 0.6;
+
 export class Ship {
   /** @param {string} type */
   /** @param {import('./data.js').Config} cfg */
@@ -41,7 +44,18 @@ export class Ship {
     this.dead = false;
     this.explodeOnDeath = true;
     this.radius = d.radius;
+    // bombers (def.chargeFrames > 0): stop, open the mouth and charge before each shot
+    this.charge = 0; // frames charged so far
+    this.chargeNeed = d.chargeFrames; // frames this shot needs (shorter when re-aiming at the same target)
+    /** @type {any} */
+    this.chargeTar = null; // the target the charge is for
+    this.charging = false; // mouth open (drawn), in the firing band
+    this.recoil = 0; // frames left gliding back after a shot
+    this.inBand = false; // reached the middle of the firing band (holds there until pushed past its far edge)
   }
+
+  /** charge progress 0..1 while the mouth is open, -1 otherwise (for drawing) */
+  get chargeShown() { return this.charging ? Math.min(1, this.charge / Math.max(1, this.chargeNeed)) : -1; }
 
   /** Begin step: AI state machine or player controls. */
   beginStep(/** @type {World} */ world) {
@@ -139,12 +153,13 @@ export class Ship {
 
   aiReady(world) {
     this.xPatrol = 0; this.yPatrol = 0;
-    const tar = world.findEnemy(this, this.def.targets, this.def.radarRange);
+    const tar = world.findEnemy(this, this.def.targets, this.def.radarRange, this.def.prefer);
     if (!tar) this.state = 'patrolling';
     else { this.state = 'attacking'; this.tar = tar; }
   }
 
   aiAttack(world) {
+    if (this.def.chargeFrames > 0) { this.aiCharge(world); return; }
     const tar = this.tar;
     if (tar && !tar.dead) {
       const { diff, dist } = this.steerTo(tar.x, tar.y, this.def.turnAccel / 3);
@@ -158,6 +173,50 @@ export class Ship {
       this.state = 'ready';
     }
     if (this.checkPickup(world) && !this.ctl.shoot) this.state = 'picking_up';
+  }
+
+  /**
+   * Bombers: fly into the firing band (fireBandMin..fireBandMax from the target), stop, face it and charge; the charge
+   * only grows while the bird is still. A new target needs chargeFrames, another shot at the same one reaimFrames.
+   * Each shot kicks the bird back (recoilSpeed, gliding for recoilFrames) — it stays in the band unless it was near the
+   * far edge, then it flies back in. Leaving the band pauses the charge, a new target restarts it.
+   */
+  aiCharge(world) {
+    const d = this.def, tar = this.tar;
+    this.charging = false;
+    if (!tar || tar.dead || tar.hp <= 0 || tar.team === this.team) { this.state = 'ready'; return; }
+    if (tar !== this.chargeTar) { this.chargeTar = tar; this.charge = 0; this.chargeNeed = d.chargeFrames; }
+    const { diff, dist } = this.steerTo(tar.x, tar.y, d.turnAccel / 3);
+    if (dist > d.radarRange) { this.state = 'ready'; return; }
+    if (this.recoil > 0) { this.recoil--; return; } // thrown back by the shot: glide
+    // fly in to the middle of the band; once there, hold anywhere inside it (so the recoil doesn't push it out)
+    if (dist > d.fireBandMax) this.inBand = false;
+    if (!this.inBand && dist <= (d.fireBandMin + d.fireBandMax) / 2) this.inBand = true;
+    if (!this.inBand) {
+      if (Math.abs(diff) < 5) this.ctl.up = true;
+    } else if (dist < d.fireBandMin) {
+      if (Math.abs(diff) < 30) this.ctl.down = true; // back off, still facing it
+    } else {
+      // in the band: keep facing the target and hover; drift back towards the middle at a creep (so recoils don't
+      // add up), otherwise brake. Creeping still counts as standing still for the charge.
+      const mid = (d.fireBandMin + d.fireBandMax) / 2;
+      const want = dist > mid + 15 && Math.abs(diff) < 10 ? CREEP : 0;
+      const dv = want - this.speed;
+      this.speed += Math.sign(dv) * Math.min(Math.abs(dv), d.accel);
+      this.direction = this.angle;
+      this.charging = true;
+      if (Math.abs(this.speed) <= CREEP + 0.05 && Math.abs(diff) < 6) this.charge += this.inAura ? 1 + this.g.auraFireRateBonus : 1;
+      if (this.charge >= this.chargeNeed) {
+        world.shoot(this);
+        this.charge = 0;
+        this.chargeNeed = d.reaimFrames;
+        this.speed = -d.recoilSpeed; this.direction = this.angle;
+        this.recoil = d.recoilFrames;
+        this.charging = false;
+        world.emit({ type: 'sound', name: 'shoot', x: this.x, y: this.y, vol: 0.8 });
+      }
+    }
+    if (this.checkPickup(world)) this.state = 'picking_up';
   }
 
   aiPatrol(world) {

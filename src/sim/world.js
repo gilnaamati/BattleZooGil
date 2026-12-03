@@ -52,7 +52,7 @@ export class World {
     this.countdown = null;
     /** @type {number} 0 = still playing */
     this.winner = 0;
-    /** @type {'share'|'time'|'dominance'|''} how the match was won */
+    /** @type {'share'|'time'|''} how the match was won */
     this.winReason = '';
     /**
      * Production clocks: clocks[team][buildingName] = progress 0..1. All buildings of one type owned by a
@@ -178,13 +178,6 @@ export class World {
   /** planets needed for the share win (the classic duel map keeps its fixed number) */
   get winNumber() {
     return this.map.style === 'classic' ? this.map.winNumber : Math.max(1, Math.ceil(this.planets.length * this.winShare));
-  }
-  /** dominance win: more than winDominanceRatio × the planets of all other players together (and a minimum share) */
-  dominates(p) {
-    const g = this.cfg.game;
-    if (!g.winByDominance) return false;
-    const others = this.pilots.reduce((s, q) => s + (q === p ? 0 : q.planets), 0);
-    return p.planets > g.winDominanceRatio * others && p.planets >= Math.ceil(this.planets.length * g.winDominanceMinShare);
   }
 
   addPilot(team, sp) {
@@ -389,8 +382,9 @@ export class World {
         const frames = World.cycleFrames(list[0].def);
         if (!frames) continue;
         if (!(name in clocks)) clocks[name] = 0; // clock starts when the first building of a type appears
-        if (p.prodState === 2) continue; // no production: frozen
-        clocks[name] += 1 / (frames * p.prodFactor); // half production: half speed
+        const free = list[0].def.isGun && this.cfg.game.towersIgnoreProduction; // towers have no upkeep
+        if (p.prodState === 2 && !free) continue; // no production: frozen
+        clocks[name] += 1 / (frames * (free ? 1 : p.prodFactor)); // half production: half speed
         if (clocks[name] >= 1) {
           clocks[name] -= 1;
           for (const s of list) s.produce(this);
@@ -427,7 +421,17 @@ export class World {
   }
 
   /** find_enemy: nearest enemy of the given class within radar range */
-  findEnemy(me, targets, range) {
+  /** nearest visible enemy within range; with `prefer`, a ship of that type in range wins over anything nearer */
+  findEnemy(me, targets, range, prefer = '') {
+    if (prefer) {
+      let pb = null, pd = Infinity;
+      for (const e of this.ships) {
+        if (e.def.name !== prefer || e.team === me.team || e.dead || e.hp <= 0) continue;
+        const d = pdist(e.x, e.y, me.x, me.y);
+        if (d < pd && d < range && this.canSee(me, e)) { pd = d; pb = e; }
+      }
+      if (pb) return pb;
+    }
     let best = null, bd = Infinity;
     for (const e of this.enemiesOf(targets)) {
       if (e.team === me.team || e.dead || e.hp <= 0) continue;
@@ -580,7 +584,7 @@ export class World {
   /** time is up and the top planet count is shared: play on until it breaks */
   get overtime() { return this.timeLeft === 0 && !this.winner; }
 
-  /** @param {number} team @param {'share'|'time'|'dominance'} reason */
+  /** @param {number} team @param {'share'|'time'} reason */
   declareWinner(team, reason) {
     this.winner = team;
     this.winReason = reason;
@@ -598,7 +602,7 @@ export class World {
     }
     const win = this.winNumber, share = this.winByShare;
     // which win (if any) this player is holding right now
-    const holding = (p) => (share && p.planets >= win ? 'share' : this.dominates(p) ? 'dominance' : '');
+    const holding = (p) => (share && p.planets >= win ? 'share' : '');
     if (!this.countdown) {
       const leader = this.pilots.find((p) => holding(p));
       if (leader) this.countdown = { team: leader.team, count: this.cfg.game.winCountdownSeconds, timer: 60 };

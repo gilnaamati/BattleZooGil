@@ -305,21 +305,67 @@ import('../src/sim/structure.js').then(({ Structure }) => {
   const floor = new World({ seed: 3, players: 8, mapStyle: 'random', cfg: makeConfig({ game: { winShareMin: 0.5 } }) });
   ok(floor.winShare === 0.5, `win share never drops below winShareMin (${floor.winShare})`);
 
-  // 7c. dominance: more than double everyone else's planets together (and at least winDominanceMinShare) wins
-  const domRun = (on) => {
-    const d = new World({ seed: 21, players: 3, mapStyle: 'random', cfg: makeConfig({ game: { winByDominance: on } }) });
-    d.structures = [];
-    const k = Math.ceil(d.planets.length * d.cfg.game.winDominanceMinShare) + 1;
-    for (const p of d.planets.slice(0, k)) d.structures.push(new Structure(d.nextId(), BUILDINGS[0], 1, p, 0, p.x + p.size / 2, p.y, d.cfg.game));
-    let g = 0;
-    for (; g < 900 && !d.winner; g++) d.step([mk(), mk(), mk()]);
-    return { d, g, k };
+
+  // 8. production states: full / low (half speed, half upkeep) / none (factories stop) — towers keep firing
+  const prodRun = (eyeFactories, opts = {}) => {
+    const pw = new World({ seed: 5, players: 2, cfg: makeConfig({ game: opts }) });
+    pw.structures = []; pw.ships = [];
+    const pl = pw.planets.filter((q) => q.maxBuilding >= 12)[0];
+    const put = (def, k) => { const a = pl.angle + k * pl.buildingArc; pw.structures.push(new Structure(pw.nextId(), def, 1, pl, a, pl.x + Math.cos(a * Math.PI / 180) * pl.size / 2, pl.y - Math.sin(a * Math.PI / 180) * pl.size / 2, pw.cfg.game)); };
+    put(BUILDINGS[0], 0); // one generator: +3
+    for (let k = 0; k < eyeFactories; k++) put(BUILDINGS[1], 1 + k); // -1 each
+    put(BUILDINGS[3], 11); // a tower
+    const enemy = () => { pw.spawnShip('eye_ship', 2, pl.x + pl.size / 2 + 300, pl.y, null); const d = pw.ships[pw.ships.length - 1]; d.hp = 1e9; return d; };
+    const dog = enemy();
+    let rockets = 0;
+    for (let f = 0; f < 1800; f++) {
+      pw.step([mk(), mk()]);
+      dog.x = pl.x + pl.size / 2 + 300; dog.y = pl.y; dog.speed = 0;
+      for (const pr of pw.projectiles) if (pr.def.name === 'turret_bullet' && !pr._c) { pr._c = 1; rockets++; }
+    }
+    const p1 = pw.pilots[0];
+    return { state: p1.prodState, rate: p1.resRate, eyes: pw.stats[1]?.shipsBuilt ?? pw.ships.filter((x) => x.team === 1).length, rockets };
   };
-  const dom = domRun(true);
-  ok(dom.d.winner === 1 && dom.d.winReason === 'dominance' && dom.k < dom.d.winNumber,
-    `dominance win: ${dom.k} planets (< ${dom.d.winNumber} share) vs none for the others → team 1 wins by dominance after ${dom.g} frames`);
-  const noDom = domRun(false);
-  ok(!noDom.d.winner, `no dominance win when winByDominance is off`);
+  const full = prodRun(2), low = prodRun(4), none = prodRun(7), noneOld = prodRun(7, { towersIgnoreProduction: false });
+  ok(full.state === 0 && low.state === 1 && none.state === 2, `production states: 2 factories full, 4 low, 7 none (${full.state}/${low.state}/${none.state})`);
+  ok(Math.abs(low.rate - 2) < 1e-9, `low production halves upkeep: income 1 + 3 − 4/2 = ${low.rate}`);
+  ok(Math.abs(low.eyes / 4 - full.eyes / 2 / 2) <= 1 && low.eyes > 0 && none.eyes === 0, `half speed in low production, nothing in none (eyes per factory: full ${(full.eyes / 2).toFixed(1)}, low ${(low.eyes / 4).toFixed(1)}, none ${none.eyes})`);
+  ok(none.rockets > 0 && Math.abs(none.rockets - full.rockets) <= 1 && noneOld.rockets === 0, `towers fire whatever the production (full ${full.rockets}, none ${none.rockets}; with towersIgnoreProduction off: ${noneOld.rockets})`);
+
+  // 9. birds stop in the firing band, charge, fire, recoil, and fire again sooner at the same target
+  {
+    const bw = new World({ seed: 6, players: 2 });
+    bw.structures = []; bw.ships = [];
+    const pl = bw.planets.filter((q) => q.maxBuilding >= 9)[0];
+    const a0 = pl.angle;
+    bw.structures.push(new Structure(bw.nextId(), BUILDINGS[0], 1, pl, a0, pl.x + Math.cos(a0 * Math.PI / 180) * pl.size / 2, pl.y - Math.sin(a0 * Math.PI / 180) * pl.size / 2, bw.cfg.game));
+    const tgt = bw.structures[0];
+    tgt.hp = 1e9; // keep the target alive
+    const ang = Math.atan2(bw.H / 2 - pl.y, bw.W / 2 - pl.x);
+    let bxy = [0, 0];
+    for (const da of [0, 60, -60, 120, -120, 180]) { // 2000 px out, inside the arena
+      const aa = ang + da * Math.PI / 180;
+      bxy = [tgt.x + Math.cos(aa) * 2000, tgt.y + Math.sin(aa) * 2000];
+      if (!bw.outsideArena(bxy[0], bxy[1], 0)) break;
+    }
+    bw.spawnShip('bird_ship', 2, bxy[0], bxy[1], null);
+    const bird = bw.ships[bw.ships.length - 1];
+    const d = bird.def;
+    const shots = [], dists = [];
+    let firstStill = -1;
+    for (let f = 0; f < 60 * 25; f++) {
+      const before = bw.projectiles.length;
+      bw.step([mk(), mk()]);
+      const dist = Math.hypot(bird.x - tgt.x, bird.y - tgt.y);
+      if (firstStill < 0 && bird.charging && Math.abs(bird.speed) <= 0.3) firstStill = f;
+      if (bw.projectiles.some((pr) => pr.def.name === 'bird_bullet' && !pr._c)) { for (const pr of bw.projectiles) pr._c = 1; shots.push(f); dists.push(Math.round(dist)); }
+    }
+    const gaps = shots.slice(1).map((s, i) => s - shots[i]);
+    ok(shots.length >= 3 && shots[0] - firstStill >= d.chargeFrames - 2 && dists.every((x) => x >= d.fireBandMin - 5 && x <= d.fireBandMax + 5),
+      `bird: first shot ${shots[0] - firstStill} frames after it stopped in the band (charge ${d.chargeFrames}), shots from ${dists.join(', ')} px`);
+    ok(gaps.length >= 2 && gaps.every((g) => g >= d.reaimFrames && g <= d.reaimFrames + d.recoilFrames + 60) && gaps[0] / 60 <= 4,
+      `bird: next shots at the same target every ${gaps.map((g) => (g / 60).toFixed(1)).join(' / ')} s (re-aim ${d.reaimFrames} + recoil)`);
+  }
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
   process.exit(fails ? 1 : 0);
 });

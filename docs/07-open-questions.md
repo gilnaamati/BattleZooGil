@@ -9,7 +9,9 @@
   $7/month Starter if that gets annoying).
 
 ## Still open
-0. Win share on random maps: 65 % with 2 players, −5 points per extra player, min 30 % (`winShareRandom`, `winSharePerPlayer`, `winShareMin`), plus the dominance win (2× everyone else) — too hard / too easy?
+0. Win share on random maps: 65 % with 2 players, −5 points per extra player, min 30 % (`winShareRandom`, `winSharePerPlayer`, `winShareMin`) — too hard / too easy? (Dominance win tried and removed, 3 Dec.) Idea: count building spots instead of planets.
+0. Player-flown birds still fire the old way (whenever loaded) — should they charge too?
+0. Should towers hit buildings? Suggested variant: only enemy buildings on their own planet.
 0. Jetpack direction: away from the nearest planet (chosen) or straight up on screen? Both are a parameter.
 1. Faithful look (current) or modernise visuals later?
 2. Shorter matches for online (target 10–15 min)?

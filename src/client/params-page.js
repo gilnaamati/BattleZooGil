@@ -104,14 +104,12 @@ const SECTIONS = [
   ['Rules & economy', [
     ['winByShare', 'Win by holding a share of the planets', 'Hold the share (Planets needed to win) for the win countdown. Also on the title screen and in the lobby: Win conditions'],
     ['winCountdownSeconds', 'Win countdown (seconds)', ''],
-    ['winByDominance', 'Win by dominance', 'Hold more than (ratio) × the planets of all other players together, for the win countdown'],
-    ['winDominanceRatio', 'Dominance ratio', '2 = more than twice the planets of everyone else together'],
-    ['winDominanceMinShare', 'Dominance needs at least', 'Share of all planets (so an early 1-planet lead doesn\'t count)'],
     ['winByTime', 'Win by time limit', 'When the time runs out, whoever holds the most planets wins; a tie plays on (overtime) until it breaks. If both win conditions are off, the share stays on'],
     ['timeLimitMinutes', 'Time limit (minutes)', ''],
     ['maxPlayers', 'Max players', ''],
     ['resStart', 'Starting energy', ''], ['resMaxStart', 'Starting max energy', ''], ['resMaxMax', 'Max energy cap', ''],
     ['resMaxRate', 'Max energy growth / second', ''], ['resRate', 'Base income / second', ''],
+    ['towersIgnoreProduction', 'Towers ignore production', 'Defence towers fire at full rate even in low or no production (they have no upkeep). Off = they slow down and stop with the factories, like the original'],
   ]],
   ['Pilot, jump & jetpack', [
     ['playerMoveSpeed', 'Walk speed', ''], ['playerSpaceMoveSpeed', 'Jump sideways angle (°)', 'Jumping while walking tilts the jump by this much'],

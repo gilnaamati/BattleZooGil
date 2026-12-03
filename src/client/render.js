@@ -64,7 +64,7 @@ export function addEffects(events) {
   for (const e of events) {
     if (e.type === 'explosion') {
       effects.push({ kind: 'shards', x: e.x, y: e.y, size: e.size, life: e.life, t: 0, vx: 0, vy: 0 });
-      effects.push({ kind: 'burst', x: e.x, y: e.y, size: Math.max(10, e.size), life: 15, t: 0, vx: 0, vy: 0, dist: 100, s: 0 });
+      effects.push({ kind: 'burst', x: e.x, y: e.y, size: Math.max(10, e.size), life: 19, t: 0, vx: 0, vy: 0, dist: 100, s: 0 }); // 25 % longer than the original 15
     } else if (e.type === 'hit') {
       effects.push({ kind: 'shards', x: e.x, y: e.y, size: 20, life: 10, t: 0, vx: e.vx || 0, vy: e.vy || 0 });
     }
@@ -80,7 +80,7 @@ export function clearEffects() { effects.length = 0; }
 /** @param {CanvasRenderingContext2D} ctx */
 function drawEffect(ctx, f) {
   if (f.kind === 'shards') {
-    if (!f.a || f.t % 3 === 0) {
+    if (!f.a || f.t % 4 === 0) { // re-shuffled every 4th frame (original: every 3rd) — 25 % slower
       const r = 5;
       f.a = [0]; f.d = [];
       for (let t = 0; t < r; t++) f.a.push(f.a[t] + rnd() * (720 - f.a[t]));
@@ -115,7 +115,7 @@ function drawEffect(ctx, f) {
       ctx.lineTo(f.x + ldx(dl[t + 1], a * (t + 1) + f.s), f.y + ldy(dl[t + 1], a * (t + 1) + f.s));
       ctx.fill();
     }
-    f.s += 4;
+    f.s += 3.2; // spins 25 % slower than the original
     ctx.fillStyle = randColor();
     ctx.beginPath(); ctx.arc(f.x, f.y, f.dist / 4, 0, Math.PI * 2); ctx.fill();
   }
@@ -276,7 +276,9 @@ function drawView(ctx, vm, focus, port) {
     }
     const a = ((s.angle % 360) + 360) % 360;
     const flip = a > 90 && a < 270 ? -1 : 1;
-    unit(ctx, s.def.sprite, s.team, s.x, s.y, 1, flip, s.angle);
+    const charging = (s.charge ?? -1) >= 0 && s.def.sprite === 'spr_bird';
+    if (charging) drawCharge(ctx, s, flip);
+    else unit(ctx, s.def.sprite, s.team, s.x, s.y, 1, flip, s.angle);
     if (s.hp < s.def.hp * 0.9) healthbar(ctx, s.x, s.y, s.hp / s.def.hp);
     if (s.pilotTeam) {
       ctx.strokeStyle = colorOf(s.pilotTeam);
@@ -293,6 +295,36 @@ function drawView(ctx, vm, focus, port) {
 
   // nebulae, drawn over the ships: ships inside are hard to see
   drawNebulae(ctx, vm.nebulae, inView);
+  ctx.restore();
+}
+
+/**
+ * A bird charging its shot: open mouth with a pulsing glow inside, and a ring that shrinks towards the bird — the
+ * shot goes off when the ring is smaller than the bird.
+ */
+function drawCharge(ctx, s, flip) {
+  const c = s.charge, now = performance.now();
+  // the ring: from far out down to the bird's size
+  const rb = s.def.radius + 8, r = rb + (130 - rb) * (1 - c);
+  ctx.save();
+  ctx.strokeStyle = colorOf(s.team);
+  ctx.globalAlpha = 0.25 + 0.55 * c;
+  ctx.lineWidth = 2 + 3 * c;
+  ctx.beginPath(); ctx.arc(s.x, s.y, r, 0, Math.PI * 2); ctx.stroke();
+  ctx.globalAlpha = 0.08 + 0.12 * c;
+  ctx.drawImage(glowSprite(colorOf(s.team)), s.x - r, s.y - r, r * 2, r * 2);
+  ctx.restore();
+  unit(ctx, 'spr_bird_open', s.team, s.x, s.y, 1, flip, s.angle);
+  // pulsing glow in the mouth (sprite point 21,10 from the origin)
+  const ar = s.angle * Math.PI / 180, lx = 21, ly = 10 * flip;
+  const mx = s.x + lx * Math.cos(ar) + ly * Math.sin(ar), my = s.y - lx * Math.sin(ar) + ly * Math.cos(ar);
+  const gr = (5 + 4 * c) * (0.8 + 0.25 * Math.sin(now / (110 - 60 * c)));
+  ctx.save();
+  ctx.globalAlpha = 0.6 + 0.4 * c;
+  ctx.drawImage(glowSprite('#ffe27a'), mx - gr * 2, my - gr * 2, gr * 4, gr * 4);
+  ctx.globalAlpha = 0.9;
+  ctx.fillStyle = '#fff6c8';
+  ctx.beginPath(); ctx.arc(mx, my, gr * 0.35, 0, Math.PI * 2); ctx.fill();
   ctx.restore();
 }
 

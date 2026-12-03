@@ -104,9 +104,6 @@ export const GAME = {
   winCountdownSeconds: 10,
   winByShare: true, // win by holding winShareRandom of the planets (classic map: winNumber) for winCountdownSeconds
   winByTime: true, // when the time limit runs out, whoever holds the most planets wins (a tie plays on until it breaks)
-  winByDominance: true, // win by holding more than winDominanceRatio × the planets of all other players together (for the countdown)
-  winDominanceRatio: 2,
-  winDominanceMinShare: 0.2, // … and at least this share of all planets (so an early lead of 1 planet against 0 doesn't count)
   timeLimitMinutes: 10,
   // ---- player aura: own ships near their pilot don't age and fire faster
   auraRadius: 400, // 0 = no aura
@@ -122,6 +119,7 @@ export const GAME = {
   resMaxMax: 400, // RES_MAX_MAX macro
   resMaxRate: 0.4, // RES_MAX_RATE macro (per second)
   resRate: 1, // base income per second
+  towersIgnoreProduction: true, // defence towers fire at full rate whatever the production state (they have no upkeep)
   // ---- pilot
   playerMoveSpeed: 5,
   playerSpaceMoveSpeed: 30,
@@ -174,27 +172,28 @@ export const GAME = {
 
 /** @type {BuildingDef[]} in menu order (1..6) */
 export const BUILDINGS = [
-  { name: 'generator', label: 'Power generator', menu: 1, cost: 20, costStep: 1, supply: 3, hp: 1000, buildTime: 0, fireRate: 0, buildUnit: null, bullet: null, isGun: false, radarRange: 0, targets: null, explosionSize: 30, explosionTime: 20, sprite: 'spr_house' },
-  { name: 'eye_factory', label: 'Eye fighter factory', menu: 2, cost: 10, costStep: 0, supply: -1, hp: 1000, buildTime: 180, fireRate: 0, buildUnit: 'eye_ship', bullet: null, isGun: false, radarRange: 0, targets: null, explosionSize: 30, explosionTime: 20, sprite: 'spr_fly_factory' },
-  { name: 'dog_factory', label: 'Dog fighter factory', menu: 3, cost: 40, costStep: 0, supply: -4, hp: 1000, buildTime: 500, fireRate: 0, buildUnit: 'dog_ship', bullet: null, isGun: false, radarRange: 0, targets: null, explosionSize: 30, explosionTime: 20, sprite: 'spr_fish_factory' },
-  { name: 'turret', label: 'Defense tower', menu: 4, cost: 60, costStep: 0, supply: 0, hp: 1000, buildTime: 0, fireRate: 80, buildUnit: null, bullet: 'turret_bullet', isGun: true, radarRange: 800, targets: 'air', explosionSize: 30, explosionTime: 20, sprite: 'spr_elephant' },
-  { name: 'bird_factory', label: 'Bird bomber factory', menu: 5, cost: 60, costStep: 0, supply: -10, hp: 1000, buildTime: 700, fireRate: 0, buildUnit: 'bird_ship', bullet: null, isGun: false, radarRange: 0, targets: null, explosionSize: 30, explosionTime: 20, sprite: 'spr_bird_factory' },
-  { name: 'octo_factory', label: 'Abomination factory', menu: 6, cost: 120, costStep: 0, supply: -40, hp: 1000, buildTime: 1200, fireRate: 0, buildUnit: 'octo_ship', bullet: null, isGun: false, radarRange: 0, targets: null, explosionSize: 30, explosionTime: 20, sprite: 'spr_octo_factory' },
+  { name: 'generator', label: 'Power generator', menu: 1, cost: 20, costStep: 1, supply: 3, hp: 1000, buildTime: 0, fireRate: 0, buildUnit: null, bullet: null, isGun: false, radarRange: 0, targets: null, explosionSize: 30, explosionTime: 25, sprite: 'spr_house' },
+  { name: 'eye_factory', label: 'Eye fighter factory', menu: 2, cost: 10, costStep: 0, supply: -1, hp: 1000, buildTime: 180, fireRate: 0, buildUnit: 'eye_ship', bullet: null, isGun: false, radarRange: 0, targets: null, explosionSize: 30, explosionTime: 25, sprite: 'spr_fly_factory' },
+  { name: 'dog_factory', label: 'Dog fighter factory', menu: 3, cost: 40, costStep: 0, supply: -4, hp: 1000, buildTime: 500, fireRate: 0, buildUnit: 'dog_ship', bullet: null, isGun: false, radarRange: 0, targets: null, explosionSize: 30, explosionTime: 25, sprite: 'spr_fish_factory' },
+  { name: 'turret', label: 'Defense tower', menu: 4, cost: 60, costStep: 0, supply: 0, hp: 1000, buildTime: 0, fireRate: 80, buildUnit: null, bullet: 'turret_bullet', isGun: true, radarRange: 800, targets: 'air', explosionSize: 30, explosionTime: 25, sprite: 'spr_elephant' },
+  { name: 'bird_factory', label: 'Bird bomber factory', menu: 5, cost: 60, costStep: 0, supply: -10, hp: 1000, buildTime: 700, fireRate: 0, buildUnit: 'bird_ship', bullet: null, isGun: false, radarRange: 0, targets: null, explosionSize: 30, explosionTime: 25, sprite: 'spr_bird_factory' },
+  { name: 'octo_factory', label: 'Abomination factory', menu: 6, cost: 120, costStep: 0, supply: -40, hp: 1000, buildTime: 1200, fireRate: 0, buildUnit: 'octo_ship', bullet: null, isGun: false, radarRange: 0, targets: null, explosionSize: 30, explosionTime: 25, sprite: 'spr_octo_factory' },
 ];
 
 /** @typedef {{name:string, accel:number, bullet:string, targets:string, fireRate:number, hp:number,
  * lifespan:number, radarRange:number, repairRate:number, patrolRate:number, stopDistance:number,
  * maxSpeed:number, turnAccel:number, turnMax:number, buildUnit:string|null, buildRate:number,
  * maxLoaded:number, explosionSize:number, explosionTime:number, patrolRange:number, sprite:string,
- * radius:number, sound:string|null}} ShipDef */
+ * radius:number, sound:string|null, chargeFrames:number, reaimFrames:number, fireBandMin:number, fireBandMax:number,
+ * recoilSpeed:number, recoilFrames:number, prefer:string}} ShipDef */
 
 /** @type {Record<string, ShipDef>} */
 export const SHIPS = {
-  octo_fighter: { name: 'octo_fighter', accel: 0.3, bullet: 'fighter_bullet', targets: 'all', fireRate: 20, hp: 50, lifespan: 500, radarRange: 1000, repairRate: 0.3, patrolRate: 30, stopDistance: 40, maxSpeed: 5, turnAccel: 3, turnMax: 6, buildUnit: null, buildRate: 0, maxLoaded: 5, explosionSize: 5, explosionTime: 5, patrolRange: 120, sprite: 'spr_bat', radius: 9, sound: null },
-  bird_ship: { name: 'bird_ship', accel: 0.5, bullet: 'bird_bullet', targets: 'ground', fireRate: 130, hp: 150, lifespan: 2500, radarRange: 4000, repairRate: 0.1, patrolRate: 1000, stopDistance: 800, maxSpeed: 4, turnAccel: 0.2, turnMax: 5, buildUnit: null, buildRate: 0, maxLoaded: 2, explosionSize: 30, explosionTime: 20, patrolRange: 3000, sprite: 'spr_bird', radius: 20, sound: 'bird_created' },
-  dog_ship: { name: 'dog_ship', accel: 0.3, bullet: 'dog_bullet', targets: 'all', fireRate: 35, hp: 250, lifespan: 1500, radarRange: 3000, repairRate: 0.02, patrolRate: 1000, stopDistance: 250, maxSpeed: 7, turnAccel: 1, turnMax: 3, buildUnit: null, buildRate: 0, maxLoaded: 5, explosionSize: 25, explosionTime: 15, patrolRange: 2000, sprite: 'spr_fish', radius: 20, sound: 'dog_created' },
-  eye_ship: { name: 'eye_ship', accel: 0.11, bullet: 'eye_bullet', targets: 'air', fireRate: 20, hp: 100, lifespan: 1000, radarRange: 1500, repairRate: 0.005, patrolRate: 120, stopDistance: 150, maxSpeed: 7, turnAccel: 0.8, turnMax: 2.5, buildUnit: null, buildRate: 0, maxLoaded: 10, explosionSize: 15, explosionTime: 10, patrolRange: 1000, sprite: 'spr_fly', radius: 14, sound: 'eye_created1' },
-  octo_ship: { name: 'octo_ship', accel: 0.11, bullet: 'octo_bullet', targets: 'all', fireRate: 180, hp: 600, lifespan: 3000, radarRange: 5000, repairRate: 0.01, patrolRate: 3000, stopDistance: 500, maxSpeed: 1.8, turnAccel: 0.5, turnMax: 1, buildUnit: 'octo_fighter', buildRate: 30, maxLoaded: 1, explosionSize: 50, explosionTime: 40, patrolRange: 3000, sprite: 'spr_octo', radius: 32, sound: null },
+  octo_fighter: { name: 'octo_fighter', accel: 0.3, bullet: 'fighter_bullet', targets: 'all', fireRate: 20, hp: 50, lifespan: 500, radarRange: 1000, repairRate: 0.3, patrolRate: 30, stopDistance: 40, maxSpeed: 5, turnAccel: 3, turnMax: 6, buildUnit: null, buildRate: 0, maxLoaded: 5, explosionSize: 5, explosionTime: 6, patrolRange: 120, chargeFrames: 0, reaimFrames: 0, fireBandMin: 0, fireBandMax: 0, recoilSpeed: 0, recoilFrames: 0, prefer: '', sprite: 'spr_bat', radius: 9, sound: null },
+  bird_ship: { name: 'bird_ship', accel: 0.5, bullet: 'bird_bullet', targets: 'ground', fireRate: 130, hp: 300, lifespan: 2500, radarRange: 4000, repairRate: 0.1, patrolRate: 1000, stopDistance: 800, maxSpeed: 4, turnAccel: 0.2, turnMax: 5, buildUnit: null, buildRate: 0, maxLoaded: 2, explosionSize: 30, explosionTime: 25, patrolRange: 3000, chargeFrames: 180, reaimFrames: 120, fireBandMin: 850, fireBandMax: 1150, recoilSpeed: 2.5, recoilFrames: 30, prefer: '', sprite: 'spr_bird', radius: 20, sound: 'bird_created' },
+  dog_ship: { name: 'dog_ship', accel: 0.3, bullet: 'dog_bullet', targets: 'all', fireRate: 35, hp: 250, lifespan: 1500, radarRange: 3000, repairRate: 0.02, patrolRate: 1000, stopDistance: 250, maxSpeed: 7, turnAccel: 1, turnMax: 3, buildUnit: null, buildRate: 0, maxLoaded: 5, explosionSize: 25, explosionTime: 19, patrolRange: 2000, chargeFrames: 0, reaimFrames: 0, fireBandMin: 0, fireBandMax: 0, recoilSpeed: 0, recoilFrames: 0, prefer: '', sprite: 'spr_fish', radius: 20, sound: 'dog_created' },
+  eye_ship: { name: 'eye_ship', accel: 0.22, bullet: 'eye_bullet', targets: 'air', fireRate: 20, hp: 100, lifespan: 1000, radarRange: 1500, repairRate: 0.005, patrolRate: 120, stopDistance: 150, maxSpeed: 9, turnAccel: 0.8, turnMax: 2.5, buildUnit: null, buildRate: 0, maxLoaded: 10, explosionSize: 15, explosionTime: 13, patrolRange: 1500, chargeFrames: 0, reaimFrames: 0, fireBandMin: 0, fireBandMax: 0, recoilSpeed: 0, recoilFrames: 0, prefer: 'bird_ship', sprite: 'spr_fly', radius: 14, sound: 'eye_created1' },
+  octo_ship: { name: 'octo_ship', accel: 0.11, bullet: 'octo_bullet', targets: 'all', fireRate: 180, hp: 600, lifespan: 3000, radarRange: 5000, repairRate: 0.01, patrolRate: 3000, stopDistance: 500, maxSpeed: 1.8, turnAccel: 0.5, turnMax: 1, buildUnit: 'octo_fighter', buildRate: 30, maxLoaded: 1, explosionSize: 50, explosionTime: 50, patrolRange: 3000, chargeFrames: 0, reaimFrames: 0, fireBandMin: 0, fireBandMax: 0, recoilSpeed: 0, recoilFrames: 0, prefer: '', sprite: 'spr_octo', radius: 32, sound: null },
 };
 
 /** @typedef {{name:string, type:'bullet'|'missile'|'laser', damage:number, lifespan:number, speed:number,
@@ -204,12 +203,12 @@ export const SHIPS = {
 /** @type {Record<string, BulletDef>} */
 export const BULLETS = {
   fighter_bullet: { name: 'fighter_bullet', type: 'laser', damage: 5, lifespan: 5, speed: 6, targets: 'air', radius: 10, spread: 3, radarRange: 0, explosionSize: 0, explosionTime: 0, laserRadius: 5, wiggle: 2, glow: 5, laserRange: 80, sprite: null },
-  bird_bullet: { name: 'bird_bullet', type: 'missile', damage: 20, lifespan: 200, speed: 10, targets: 'ground', radius: 80, spread: 0, radarRange: 0, explosionSize: 180, explosionTime: 20, laserRadius: 0, wiggle: 0, glow: 0, laserRange: 0, sprite: 'spr_bomb' },
+  bird_bullet: { name: 'bird_bullet', type: 'missile', damage: 12, lifespan: 200, speed: 10, targets: 'ground', radius: 80, spread: 0, radarRange: 0, explosionSize: 230, explosionTime: 25, laserRadius: 0, wiggle: 0, glow: 0, laserRange: 0, sprite: 'spr_bomb' },
   dog_bullet: { name: 'dog_bullet', type: 'bullet', damage: 50, lifespan: 180, speed: 6, targets: 'all', radius: 10, spread: 0, radarRange: 0, explosionSize: 0, explosionTime: 0, laserRadius: 0, wiggle: 0, glow: 0, laserRange: 0, sprite: 'spr_bullet' },
-  eye_bullet: { name: 'eye_bullet', type: 'bullet', damage: 30, lifespan: 25, speed: 6, targets: 'air', radius: 10, spread: 0, radarRange: 0, explosionSize: 0, explosionTime: 0, laserRadius: 0, wiggle: 0, glow: 0, laserRange: 0, sprite: 'spr_bullet' },
+  eye_bullet: { name: 'eye_bullet', type: 'bullet', damage: 30, lifespan: 50, speed: 6, targets: 'air', radius: 10, spread: 0, radarRange: 0, explosionSize: 0, explosionTime: 0, laserRadius: 0, wiggle: 0, glow: 0, laserRange: 0, sprite: 'spr_bullet' },
   // NOTE: legacy sprite map used the key "octo_laser" (bug) - lasers are drawn procedurally anyway.
   octo_bullet: { name: 'octo_bullet', type: 'laser', damage: 3, lifespan: 50, speed: 0, targets: 'all', radius: 0, spread: 60, radarRange: 0, explosionSize: 0, explosionTime: 0, laserRadius: 75, wiggle: 3, glow: 50, laserRange: 600, sprite: null },
-  turret_bullet: { name: 'turret_bullet', type: 'missile', damage: 12, lifespan: 250, speed: 20, targets: 'air', radius: 50, spread: 0, radarRange: 250, explosionSize: 120, explosionTime: 20, laserRadius: 0, wiggle: 0, glow: 0, laserRange: 0, sprite: 'spr_missile' },
+  turret_bullet: { name: 'turret_bullet', type: 'missile', damage: 10, lifespan: 250, speed: 20, targets: 'air', radius: 50, spread: 0, radarRange: 250, explosionSize: 160, explosionTime: 30, laserRadius: 0, wiggle: 0, glow: 0, laserRange: 0, sprite: 'spr_missile' },
 };
 
 /** Couch build menu (matches the original dashboard art), top to bottom, as menu numbers. */
