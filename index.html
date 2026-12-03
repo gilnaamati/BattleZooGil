@@ -43,6 +43,14 @@
     .winrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 15px; margin: 6px 0 0 30px; color: #bcd; }
     .winrow input { width: 76px; font-size: 16px; padding: 4px 6px; text-align: center; }
     .winrow.off { opacity: .35; }
+    #params-ov { position: fixed; inset: 0; display: none; flex-direction: column; z-index: 6; background: rgba(0,0,0,.75); }
+    #params-ov.show { display: flex; }
+    #params-ov .bar { display: flex; gap: 12px; align-items: center; padding: 10px 16px; background: #0a0d26; border-bottom: 2px solid #3a4a8a; color: #ccd; }
+    #params-ov .bar span { flex: 1; font-size: 15px; }
+    #params-ov .bar button { font: bold 16px "Courier New", monospace; padding: 9px 16px; border-radius: 8px; cursor: pointer;
+                             background: #0c7a5a; color: #fff; border: 1px solid #2fd19a; }
+    #params-ov .bar button.plain { background: #1d2c6b; border-color: #4a64c8; }
+    #params-ov iframe { flex: 1; border: 0; width: 100%; background: #0b0b1a; }
   </style>
 </head>
 <body>
@@ -109,5 +117,10 @@
   </div>
 
   <script type="module" src="src/client/main.js"></script>
+  <div id="params-ov">
+    <div class="bar"><span id="params-ov-note">Change parameters — they apply to the running match when you close this.</span>
+      <button class="plain" id="btn-params-cancel">Cancel</button><button id="btn-params-apply">Apply and return</button></div>
+    <iframe id="params-frame" title="Parameters"></iframe>
+  </div>
 </body>
 </html>

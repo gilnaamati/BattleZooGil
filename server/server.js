@@ -10,7 +10,7 @@ import { extname, join, normalize, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { attachWebSocket } from './ws.js';
 import { World } from '../src/sim/world.js';
-import { GAME, makeConfig, menuOrderFor } from '../src/sim/data.js';
+import { GAME, makeConfig, menuOrderFor, applyConfig } from '../src/sim/data.js';
 import { AIPlayer } from '../src/sim/ai.js';
 import { EMPTY_INPUT } from '../src/sim/pilot.js';
 import { encodeInit, encodeMap, encodeSnapshot, unpackInput, SNAPSHOT_EVERY } from '../src/net/protocol.js';
@@ -188,6 +188,16 @@ class Room {
     this.loop();
   }
 
+  /** a new match with the same players (humans keep their seats, AIs keep their level) */
+  restart(params) {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+    this.world = null;
+    for (const m of this.members) m.ai = undefined;
+    this.start(params && typeof params === 'object' ? params : this.params);
+    log(`room ${this.code}: restarted by the host`);
+  }
+
   loop() {
     let next = performance.now();
     const run = () => {
@@ -331,6 +341,22 @@ attachWebSocket(http, '/ws', (conn) => {
       }
       case 'start': {
         if (room && room.hostId === c.id && room.state === 'lobby') room.start(msg.params);
+        break;
+      }
+      case 'params': {
+        // the host changes parameters during a match: applied at once, everyone gets the new config
+        if (!room || room.hostId !== c.id || room.state !== 'playing' || !room.world) break;
+        room.params = msg.params && typeof msg.params === 'object' ? msg.params : {};
+        applyConfig(room.world.cfg, room.params);
+        room.broadcast({ t: 'cfg', cfg: room.world.cfg });
+        room.broadcast(room.info());
+        log(`room ${room.code}: parameters changed mid-game`);
+        break;
+      }
+      case 'restart': {
+        // the host restarts the match with everyone in the room (and the current parameters)
+        if (!room || room.hostId !== c.id || room.state !== 'playing') break;
+        room.restart(msg.params);
         break;
       }
       case 'addAI': {

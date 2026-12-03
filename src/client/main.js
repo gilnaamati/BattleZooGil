@@ -11,6 +11,7 @@ import { fromWorld } from './viewmodel.js';
 import { unlockAudio, play, toggleMute, alertTone } from './audio.js';
 import { NetClient, defaultServerUrl, normalizeServer } from './net.js';
 import { loadOverrides, saveOverrides, countChanged, currentConfig } from './params.js';
+import { applyConfig } from '../sim/data.js';
 import { spec, initSpectator, toggleSpectator, resetSpectator, setSpectatorMap, panScreen, spectatorView } from './spectator.js';
 
 const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('game'));
@@ -38,6 +39,41 @@ let onlineMenu = false; // Esc menu during an online match
 let endShownAt = 0;
 const net = new NetClient();
 const START = [9, 0]; // Start, A
+
+// ---------------- parameters during a match (overlay with the parameters page) ----------------
+/** @type {false|'couch'|'online'} */
+let paramsOpen = false;
+let paramsBefore = '{}';
+let localNotice = /** @type {{text:string, at:number}|null} */ (null);
+function openParams(where) {
+  paramsBefore = JSON.stringify(loadOverrides());
+  paramsOpen = where;
+  $('params-ov-note').textContent = where === 'online'
+    ? 'Change parameters — when you press Apply, they change for everyone in this match at once.'
+    : 'Change parameters — they apply to this match when you press Apply (the game stays paused).';
+  /** @type {any} */ ($('params-frame')).src = `params.html?embed=1&t=${Date.now()}`;
+  $('params-ov').classList.add('show');
+}
+function closeParams(apply) {
+  $('params-ov').classList.remove('show');
+  /** @type {any} */ ($('params-frame')).src = 'about:blank';
+  if (apply) {
+    const ov = loadOverrides();
+    if (paramsOpen === 'couch' && world) { applyConfig(world.cfg, ov); localNotice = { text: 'Parameters changed', at: performance.now() }; }
+    else if (paramsOpen === 'online') net.send({ t: 'params', params: ov });
+  } else saveOverrides(JSON.parse(paramsBefore)); // cancel: undo what the page saved
+  paramsOpen = false;
+  clearPressed();
+  window.focus();
+}
+$('btn-params-apply').onclick = () => closeParams(true);
+$('btn-params-cancel').onclick = () => closeParams(false);
+
+/** a short note at the top for 3 s (e.g. parameters changed) */
+function drawNotice(n) {
+  if (!n || performance.now() - n.at > 3000) return;
+  drawText(ctx, n.text, 960, 150, 26, '#ffd21e', 'center', 'middle');
+}
 
 // ---------------- couch ----------------
 function newCouchGame() {
@@ -249,8 +285,18 @@ function refreshOnlineUi() {
     : 'Waiting for the host to start…';
 }
 
+let seenMatch = 0;
 net.onChange = () => {
+  if (net.playing && scene === 'onlineGame' && net.matchId !== seenMatch) {
+    // the host restarted the match
+    seenMatch = net.matchId;
+    onlineMenu = false;
+    resetSpectator();
+    clearEffects();
+    clearPressed();
+  }
   if (net.playing && scene !== 'onlineGame') {
+    seenMatch = net.matchId;
     scene = 'onlineGame';
     onlineMenu = false;
     resetSpectator();
@@ -294,14 +340,16 @@ function update() {
       if (world.winner) scene = 'win';
     }
   } else if (scene === 'pause') {
-    if (keyPressed('Escape') || keyPressed('KeyP') || padPressedAny([9, 0])) scene = 'couch';
+    if (paramsOpen) { /* the parameters overlay is open */ }
+    else if (keyPressed('KeyO') || keyPressed('Digit4')) openParams('couch');
+    else if (keyPressed('Escape') || keyPressed('KeyP') || padPressedAny([9, 0])) scene = 'couch';
     else if (keyPressed('KeyR') || padPressedAny([3])) newCouchGame();
     else if (keyPressed('KeyQ') || padPressedAny([1])) scene = 'title';
   } else if (scene === 'win') {
     if (confirm) newCouchGame();
     else if (keyPressed('Escape')) scene = 'title';
   } else if (scene === 'onlineGame') {
-    if (keyPressed('Escape') || padPressedAny([9])) onlineMenu = !onlineMenu;
+    if (!paramsOpen && (keyPressed('Escape') || padPressedAny([9]))) onlineMenu = !onlineMenu;
     if (keyPressed('Tab')) toggleSpectator(onlineFocus);
     if (spec.on && !typing()) {
       // WASD pans the spectator camera online (the arrows still steer your pilot)
@@ -309,12 +357,14 @@ function update() {
       panScreen((isHeld('KeyD') ? k : 0) - (isHeld('KeyA') ? k : 0), (isHeld('KeyS') ? k : 0) - (isHeld('KeyW') ? k : 0));
     }
     syncView();
-    if (onlineMenu && net.room?.host === net.id) {
+    if (onlineMenu && net.room?.host === net.id && !paramsOpen) {
       for (const [k, level] of [['Digit1', 'easy'], ['Digit2', 'medium'], ['Digit3', 'hard']]) {
         if (keyPressed(k)) { net.send({ t: 'addAI', level }); onlineMenu = false; }
       }
+      if (keyPressed('KeyO')) openParams('online');
+      else if (keyPressed('KeyR')) { net.send({ t: 'restart', params: loadOverrides() }); onlineMenu = false; }
     }
-    if (onlineMenu && (keyPressed('KeyQ') || padPressedAny([1]))) {
+    if (onlineMenu && !paramsOpen && (keyPressed('KeyQ') || padPressedAny([1]))) {
       net.send({ t: 'leave' });
       onlineMenu = false;
       net.init = null;
@@ -398,6 +448,7 @@ function drawPause() {
   ctx.fillRect(0, 0, W, H);
   drawText(ctx, 'PAUSED', 960, 380, 90, '#fff', 'center', 'middle');
   drawText(ctx, 'Esc / Start  resume     R / Y  restart     Q / B  quit to title     Tab  spectator view', 960, 500, 28, '#ccc', 'center', 'middle');
+  drawText(ctx, 'O  change parameters (for this match)', 960, 550, 26, '#ffd21e', 'center', 'middle');
 }
 
 /** @param {number} winner @param {Record<number, any>} stats @param {number} frame @param {Record<number,string>} [names] */
@@ -451,12 +502,16 @@ function draw() {
       drawText(ctx, 'Waiting for the server…', 960, 540, 40, '#fff', 'center', 'middle');
     }
     if (net.status === 'connecting') drawText(ctx, 'Connection lost — reconnecting…', 960, 80, 30, '#ff6b6b', 'center', 'middle');
+    drawNotice(net.notice);
     if (onlineMenu) {
       ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(0, 0, W, H);
       drawText(ctx, 'MENU', 960, 420, 80, '#fff', 'center', 'middle');
       drawText(ctx, 'Esc / Start  back to the game     Q / B  leave the match', 960, 520, 28, '#ccc', 'center', 'middle');
       drawText(ctx, '(the match keeps running while this menu is open) · Tab spectator view', 960, 570, 20, '#888', 'center', 'middle');
-      if (net.room?.host === net.id) drawText(ctx, 'Add an AI player now (the map grows):  1 easy   2 medium   3 hard', 960, 640, 26, '#ffd21e', 'center', 'middle');
+      if (net.room?.host === net.id) {
+        drawText(ctx, 'Add an AI player now (the map grows):  1 easy   2 medium   3 hard', 960, 640, 26, '#ffd21e', 'center', 'middle');
+        drawText(ctx, 'O  change parameters (for everyone, right away)     R  restart with these players', 960, 740, 26, '#ffd21e', 'center', 'middle');
+      } else drawText(ctx, 'The host can change parameters or restart the match from this menu', 960, 740, 20, '#888', 'center', 'middle');
       drawText(ctx, `Invite more players with room code ${net.room?.code || ''} — they can join while the match runs`, 960, 690, 20, '#9cf', 'center', 'middle');
     }
     if (net.end) {
@@ -474,6 +529,7 @@ function draw() {
       renderSpectator(ctx, vm, spec, null, {});
     } else renderCouch(ctx, vm);
   }
+  drawNotice(localNotice);
   if (scene === 'pause') drawPause();
   if (scene === 'win' && world) {
     drawResults(world.winner, world.stats, world.frame, {}, world.winReason);

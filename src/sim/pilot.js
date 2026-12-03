@@ -47,7 +47,7 @@ export class Pilot {
     this.jetpackLock = null;
     /** @type {Planet|null} 'smart' jetpack: the planet it pushes away from (launch planet, then the one you fall into) */
     this.jetFrom = null;
-    /** @type {number|null} current push direction while firing (turns smoothly) */
+    /** @type {number|null} push direction, fixed when the jetpack starts, until jump is released */
     this.jetDir = null;
     this.jetWant = 90; // 'smart' aim before smoothing
     this.jetAim = -1; // where the jetpack would push now (degrees), -1 on a planet or ship (for drawing)
@@ -260,13 +260,8 @@ export class Pilot {
         let dir = 90; // screen up
         const mode = this.g.jetpackDirection;
         if (mode === 'smart' || (this.callShip && c.up)) {
-          // aim where it should push, then turn towards that smoothly
-          const want = this.jetWant;
-          if (this.jetDir == null) this.jetDir = want;
-          else {
-            const t = this.g.jetpackTurnRate, diff = ((want - this.jetDir + 540) % 360) - 180;
-            this.jetDir = (this.jetDir + Math.max(-t, Math.min(t, diff)) + 360) % 360;
-          }
+          // the direction is chosen when the jetpack starts and kept until jump is released
+          if (this.jetDir == null) this.jetDir = this.jetWant;
           dir = this.jetDir;
         } else {
           // 'feet': push away from the feet as they were when the jetpack started, kept until jump is released

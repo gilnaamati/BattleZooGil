@@ -40,7 +40,22 @@ ok(host.last.map && host.last.map.planets.length === nBefore + 5 && host.last.ma
 ok(host.last.s.mv > mvBefore && host.last.s.pl.length === 3, 'snapshots carry the new map version and 3 pilots');
 host.send({ t: 'addAI', level: 'medium' }); await sleep(500);
 ok(host.last.room.players.length === 4 && host.last.s.pl.length === 4, 'host adds an AI mid-game');
+// the host changes parameters mid-game: everyone gets the new config; a non-host can't
+late.send({ t: 'params', params: { game: { jetpackForce: 9 } } }); await sleep(300);
+ok(!late.last.cfg, 'a player who is not the host cannot change the parameters');
+host.send({ t: 'params', params: { game: { jetpackForce: 0.9 }, buildings: { generator: { cost: 7 } } } }); await sleep(300);
+ok(host.last.cfg?.cfg.game.jetpackForce === 0.9 && late.last.cfg?.cfg.game.jetpackForce === 0.9 && late.last.cfg?.cfg.buildings[0].cost === 7,
+  'host changed parameters mid-game: both players got the new config');
+// the host restarts the match with the same players
+const fBefore = host.last.s.f, teamsBefore = host.last.room.players.map((p) => p.team).sort().join();
+host.last.start = null; late.last.start = null;
+host.send({ t: 'restart' }); await sleep(800);
+ok(host.last.start && late.last.start && host.last.s.f < fBefore && host.last.s.pl.length === 4,
+  `restart: everyone got a new start, frame ${fBefore} -> ${host.last.s.f}, ${host.last.s.pl.length} pilots`);
+ok(host.last.start?.init.cfg.game.jetpackForce === 0.9, 'restart keeps the parameters the host set mid-game');
+ok(host.last.room.players.map((p) => p.team).sort().join() === teamsBefore, `same players and teams after the restart (${teamsBefore})`);
 // the host starts a NEW room while the old match is still running: only the new match may reach him
+await sleep(3000); // let the (restarted) old match run on well past where a new one starts
 const oldFrame = host.last.s.f;
 host.send({ t: 'create' }); await sleep(200);
 host.send({ t: 'addAI', level: 'easy' }); await sleep(150);

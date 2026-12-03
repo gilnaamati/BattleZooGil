@@ -134,10 +134,9 @@ export const GAME = {
   ySlowDownAddition: 5,
   jetpackForce: 0.43, // acceleration per frame while the jetpack fires
   jetpackCost: 0.6, // reserve energy per frame (36 per second)
-  jetpackDirection: 'smart', // 'smart' = away from the planet you jumped from until you fall into another one, then away from that; 'feet' = away from your feet when you press (fixed while held); 'planet' = always away from the nearest planet; 'screen' = up on screen
+  jetpackDirection: 'smart', // 'smart' = chosen when it starts (then fixed until you let go): away from the planet you jumped from, or from the one you're falling into, or towards a called ship; 'feet' = away from your feet when you press (fixed while held); 'planet' = always away from the nearest planet; 'screen' = up on screen
   jetpackSwitchRatio: 0.6, // 'smart': switch to a new planet when its surface is this much closer than the current one's (and you're closing in)
   jetpackSwitchDistance: 250, // 'smart': … or when you're closing in on it and its surface is nearer than this
-  jetpackTurnRate: 8, // degrees per frame the jetpack push can turn while firing (no snapping)
   shipPickupRadius: 130, // grab a ship this close (was 80)
   callFallFactor: 0.15, // holding Up in the air: gravity is multiplied by this (you float while your ship comes)
   callDamp: 0.97, // … and your speed is multiplied by this every frame
@@ -350,6 +349,21 @@ export function makeConfig(overrides = {}) {
       if (id === '1') apply(d, overrides.aiStyles?.[n]);
     }
   }
+  return cfg;
+}
+
+/**
+ * Change a running match's parameters: rebuild the config from the defaults + overrides and copy it into the
+ * existing objects, so everything holding a reference (pilots, ships, buildings) sees the new values at once.
+ * Values copied into an object when it was made (a ship's top speed, the map layout…) only change for new ones.
+ * @param {Config} cfg @param {any} overrides
+ */
+export function applyConfig(cfg, overrides) {
+  const nc = makeConfig(overrides);
+  Object.assign(cfg.game, nc.game);
+  nc.buildings.forEach((b, i) => { if (cfg.buildings[i]) Object.assign(cfg.buildings[i], b); });
+  for (const k of ['ships', 'bullets']) for (const [n, d] of Object.entries(nc[k])) if (cfg[k][n]) Object.assign(cfg[k][n], d);
+  for (const [id, styles] of Object.entries(nc.aiSets)) for (const [n, d] of Object.entries(styles)) if (cfg.aiSets[id]?.[n]) Object.assign(cfg.aiSets[id][n], d);
   return cfg;
 }
 

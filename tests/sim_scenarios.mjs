@@ -131,12 +131,12 @@ for (let i = 0; i < 300; i++) w.step([mk(), mk()]);
   ok(kept === d0 && Math.abs(pp.jetpackDir - 90) < 20, `direction stays ${Math.round(kept)}° while held, a fresh press pushes against the new feet (${Math.round(pp.jetpackDir)}°)`);
 }
 
-// 9c. 'smart' jetpack (default): away from the planet you jumped from; when you fall into another one, away from
-// that one; it turns smoothly
+// 9c. 'smart' jetpack (default): when it starts, away from the planet you jumped from (or from the one you're
+// falling into); then fixed until jump is released
 {
   const angDiff = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
   const awayFrom = (pl, x, y) => Math.atan2(-(y - pl.y), x - pl.x) * 180 / Math.PI;
-  let launchOk = 0, runs = 0, jetFrames = 0, into = 0;
+  let launchOk = 0, runs = 0, jetFrames = 0, turned = 0;
   for (let seed = 1; seed <= 12; seed++) for (const steer of ['left', '', 'right']) {
     const ww = new World({ seed, players: 3, mapStyle: 'random' });
     const pp = ww.pilots[0];
@@ -145,21 +145,18 @@ for (let i = 0; i < 300; i++) w.step([mk(), mk()]);
     const A = pp.pusher;
     if (!A) continue;
     runs++;
-    let first = true;
+    let first = true, d0 = null;
     for (let f = 0; f < 60 * 6; f++) {
       ww.step([f === 0 ? mk({ jump: true, [steer || 'up']: !!steer }) : f < 8 ? mk() : mk({ jump: true }), mk(), mk()]);
       if (!pp.jetpack) continue;
       jetFrames++;
-      if (first) { first = false; if (angDiff(pp.jetpackDir, awayFrom(A, pp.x, pp.y)) < 20) launchOk++; }
-      let P = null, ps = 1e9;
-      for (const q of ww.planets) { const d = Math.hypot(q.x - pp.x, q.y - pp.y) - q.size / 2; if (d < ps) { ps = d; P = q; } }
-      const closing = (P.x - pp.x) * pp.hspeed + (P.y - pp.y) * pp.vspeed > 0;
-      if (ps < 200 && closing && angDiff(pp.jetpackDir, awayFrom(P, pp.x, pp.y)) > 90) into++;
+      if (first) { first = false; d0 = pp.jetpackDir; if (angDiff(pp.jetpackDir, awayFrom(A, pp.x, pp.y)) < 20) launchOk++; }
+      if (pp.jetpackDir !== d0) turned++;
       if (f > 20 && pp.state === 'on_planet') break;
     }
   }
   ok(launchOk === runs, `smart jetpack: first push is away from the planet you jumped from (${launchOk}/${runs} jumps)`);
-  ok(into / jetFrames < 0.01, `smart jetpack: almost never pushes into a planet you're falling into (${into}/${jetFrames} frames, ${(100 * into / jetFrames).toFixed(2)} %)`);
+  ok(turned === 0 && jetFrames > 0, `smart jetpack: keeps the direction it started with while jump is held (${jetFrames} frames, ${turned} turned)`);
   // falling into another planet: the push turns to point away from it
   const ww = new World({ seed: 34 });
   const pp = ww.pilots[0];

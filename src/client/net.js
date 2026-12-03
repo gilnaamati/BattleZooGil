@@ -58,6 +58,9 @@ export class NetClient {
     this.lastInputAt = 0;
     this.onChange = () => {};
     this.planetsStatic = [];
+    this.matchId = 0;
+    /** @type {{text:string, at:number}|null} a short message to show (e.g. parameters changed) */
+    this.notice = null;
   }
 
   connect(url, name) {
@@ -125,7 +128,12 @@ export class NetClient {
         this.room = m.code ? m : null;
         if (!m.code) { this.init = null; }
         break;
+      case 'cfg': // the host changed the parameters during the match
+        this.cfg = m.cfg;
+        this.notice = { text: 'The host changed the parameters', at: performance.now() };
+        break;
       case 'start':
+        this.matchId = (this.matchId || 0) + 1; // a restart arrives as a new start while we're already playing
         this.team = m.team;
         this.init = m.init;
         this.end = null;

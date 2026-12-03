@@ -295,3 +295,6 @@ $('#import').onclick = () => {
 
 build();
 document.title = `Battlezoo parameters (version ${VERSION})`;
+
+// shown inside the game (mid-match overlay): the game has its own close button
+if (window.self !== window.top) for (const a of document.querySelectorAll('a.btn')) if (a.getAttribute('href') === 'index.html') /** @type {HTMLElement} */ (a).style.display = 'none';
