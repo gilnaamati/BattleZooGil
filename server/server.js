@@ -48,7 +48,7 @@ const http = createServer(async (req, res) => {
 
 // ---------------- clients & rooms ----------------
 /** @typedef {{id:string, token:string, name:string, conn:any, room:Room|null, team:number,
- *   input:any, latch:any, events:any[], lastSeen:number, bot?:string, ai?:AIPlayer,
+ *   input:any, latch:any, events:any[], lastSeen:number, bot?:string, ai?:AIPlayer, side?:number,
  *   view?:{x:number,y:number,hw:number,hh:number}|null}} Client */
 const AI_LEVELS = ['easy', 'medium', 'hard'];
 const AI_NAMES = ['Ziggy', 'Moxie', 'Pip', 'Rufus', 'Nova', 'Biscuit', 'Juno', 'Taco'];
@@ -83,6 +83,17 @@ class Room {
     this.emptySince = 0;
     /** parameter overrides sent by the host with "start" */
     this.params = {};
+    /** @type {'ffa'|'teams'|'shared'} free-for-all, team battle (own economies), team battle (shared economy) */
+    this.mode = 'ffa';
+  }
+
+  /** the side with the fewest players (new players and AIs join it in team modes) */
+  smallestSide() {
+    const n = [0, 0, 0, 0, 0];
+    for (const m of this.members) if (m.side) n[m.side]++;
+    let best = 1;
+    for (let s = 2; s <= 2; s++) if (n[s] < n[best]) best = s; // two sides by default; the host can move people to 3 and 4
+    return best;
   }
 
   get humansOnline() { return this.members.some((m) => m.conn && !m.bot); }
@@ -95,7 +106,7 @@ class Room {
     const nm = AI_NAMES.find((n) => !used.has(`${n} (AI)`)) || 'Bot';
     /** @type {Client} */
     const bot = { id: 'ai-' + randomBytes(3).toString('hex'), token: '', name: `${nm} (AI)`, conn: null, room: this, team: 0,
-      input: EMPTY_INPUT, latch: {}, events: [], lastSeen: Date.now(), bot: level };
+      input: EMPTY_INPUT, latch: {}, events: [], lastSeen: Date.now(), bot: level, side: this.smallestSide() };
     if (this.state === 'playing') return this.joinRunning(bot);
     this.members.push(bot);
     this.broadcast(this.info());
@@ -107,7 +118,8 @@ class Room {
     const w = /** @type {World} */ (this.world);
     if (!w.cfg.game.allowJoinMidGame) return 'This match does not allow joining while it runs.';
     if (this.members.length >= w.cfg.game.maxPlayers) return 'Room is full (8 players).';
-    const pilot = w.addPlayer();
+    if (!c.side) c.side = this.smallestSide();
+    const pilot = w.addPlayer(this.mode === 'ffa' ? 0 : c.side);
     if (!pilot) return 'Room is full (8 players).';
     c.team = pilot.team; c.input = EMPTY_INPUT; c.latch = {}; c.events = []; c.room = this;
     if (c.bot) c.ai = new AIPlayer(c.team, /** @type {any} */ (c.bot), (Math.random() * 2 ** 31) | 0, { cfg: w.cfg, players: w.pilots.length });
@@ -123,8 +135,9 @@ class Room {
   info() {
     return {
       t: 'room', code: this.code, host: this.hostId, state: this.state, max: GAME.maxPlayers,
-      players: this.members.map((m) => ({ id: m.id, name: m.name, team: m.team, on: !!m.conn || !!m.bot, ai: m.bot || undefined, st: m.ai?.label })),
+      players: this.members.map((m) => ({ id: m.id, name: m.name, team: m.team, on: !!m.conn || !!m.bot, ai: m.bot || undefined, st: m.ai?.label, side: m.side || 1 })),
       custom: Object.keys(this.params || {}).length > 0,
+      mode: this.mode,
     };
   }
 
@@ -135,6 +148,7 @@ class Room {
 
   add(c) {
     if (this.members.includes(c)) return;
+    c.side = this.smallestSide();
     this.members.push(c);
     c.room = this;
     c.team = 0;
@@ -171,20 +185,27 @@ class Room {
   start(params) {
     this.params = params && typeof params === 'object' ? params : {};
     const cfg = makeConfig(this.params);
-    const seated = this.members.filter((m) => m.conn || m.bot).slice(0, cfg.game.maxPlayers);
+    let seated = this.members.filter((m) => m.conn || m.bot).slice(0, cfg.game.maxPlayers);
+    // team battles: players numbered side by side, so allies get neighbouring territories on the map
+    const teamsOn = this.mode !== 'ffa' && new Set(seated.map((m) => m.side || 1)).size > 1;
+    if (teamsOn) seated = [...seated].sort((a, b) => (a.side || 1) - (b.side || 1));
     this.members = seated;
+    /** @type {Record<number, number>} */
+    const sides = {};
+    seated.forEach((m, i) => { if (teamsOn) sides[i + 1] = m.side || 1; });
     seated.forEach((m, i) => {
       m.team = i + 1; m.input = EMPTY_INPUT; m.latch = {}; m.events = []; m.view = null;
       if (m.bot) m.ai = new AIPlayer(m.team, /** @type {any} */ (m.bot), (Math.random() * 2 ** 31) | 0, { cfg, players: seated.length });
     });
     this.world = new World({ players: seated.length, seed: (Math.random() * 2 ** 32) >>> 0, cfg,
-      menuOrder: menuOrderFor(cfg.buildings), mapStyle: /** @type {any} */ (cfg.game.onlineMapStyle) });
+      menuOrder: menuOrderFor(cfg.buildings), mapStyle: /** @type {any} */ (cfg.game.onlineMapStyle),
+      sides: teamsOn ? sides : undefined, sharedEconomy: teamsOn && this.mode === 'shared' });
     this.state = 'playing';
     this.tick = 0;
     const init = encodeInit(this.world);
     for (const m of seated) m.conn?.send(JSON.stringify({ t: 'start', team: m.team, init }));
     this.broadcast(this.info());
-    log(`room ${this.code}: match started with ${seated.length} players`);
+    log(`room ${this.code}: match started with ${seated.length} players${teamsOn ? ` (${this.mode === 'shared' ? 'team battle, shared economy' : 'team battle'}: sides ${seated.map((m) => m.side).join('')})` : ''}`);
     this.loop();
   }
 
@@ -240,7 +261,7 @@ class Room {
     }
     if (w.winner) {
       this.state = 'ended';
-      this.broadcast({ t: 'end', winner: w.winner, reason: w.winReason, stats: w.stats, frame: w.frame });
+      this.broadcast({ t: 'end', winner: w.winner, winners: w.winners, reason: w.winReason, stats: w.stats, frame: w.frame });
       log(`room ${this.code}: team ${w.winner} won after ${Math.round(w.frame / 60)}s`);
       // back to the lobby so the same group can play again
       this.state = 'lobby';
@@ -341,6 +362,22 @@ attachWebSocket(http, '/ws', (conn) => {
       }
       case 'start': {
         if (room && room.hostId === c.id && room.state === 'lobby') room.start(msg.params);
+        break;
+      }
+      case 'mode': {
+        // host: free-for-all / team battle / team battle with a shared economy (in the lobby)
+        if (!room || room.hostId !== c.id || room.state !== 'lobby' || !['ffa', 'teams', 'shared'].includes(msg.mode)) break;
+        room.mode = msg.mode;
+        if (room.mode !== 'ffa' && room.members.every((m) => !m.side || m.side === 1)) room.members.forEach((m, i) => { m.side = (i % 2) + 1; }); // split them up
+        room.broadcast(room.info());
+        break;
+      }
+      case 'side': {
+        // a player picks their side; the host can move anyone (AIs too). Sides 1–4.
+        if (!room || room.state !== 'lobby') break;
+        const who = msg.id && room.hostId === c.id ? room.members.find((m) => m.id === msg.id) : c;
+        const side = Math.max(1, Math.min(4, Math.round(+msg.side || 1)));
+        if (who) { who.side = side; room.broadcast(room.info()); }
         break;
       }
       case 'params': {

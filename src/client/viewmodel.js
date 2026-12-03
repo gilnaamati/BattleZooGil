@@ -14,7 +14,7 @@ import { COUCH_MENU_ORDER } from '../sim/data.js';
  * @typedef {{id:number,def:any,team:number,x:number,y:number,angle:number,hp:number,pilotTeam:number,loaded:number,aura?:boolean,charge?:number}} VShip
  * @typedef {{id?:number,def:any,team:number,x:number,y:number,angle:number,hp:number,active:boolean,gunDir:number,clock:number,prodFactor:number}} VStructure
  * @typedef {{def:any,team:number,x:number,y:number,direction:number,wiggle:number}} VProjectile
- * @typedef {{W:number,H:number,players:number,winNumber:number,planets:VPlanet[],pilots:VPilot[],ships:VShip[],
+ * @typedef {{W:number,H:number,players:number,winNumber:number,sides?:Record<number,number>,shared?:boolean,planets:VPlanet[],pilots:VPilot[],ships:VShip[],
  *   structures:VStructure[],projectiles:VProjectile[],minimap:{x:number,y:number,team:number}[],
  *   countdown:{team:number,count:number}|null, timeLeft:number, names?:Record<number,string>, cfg:import('../sim/data.js').Config,
  *   menuOrder:number[], cornerR:number, nebulae?:{x:number,y:number,r:number,id:number}[]}} ViewModel
@@ -23,7 +23,7 @@ import { COUCH_MENU_ORDER } from '../sim/data.js';
 /** @param {import('../sim/world.js').World} w @returns {ViewModel} */
 export function fromWorld(w) {
   return {
-    W: w.W, H: w.H, players: w.players, winNumber: w.winNumber, cfg: w.cfg, cornerR: w.map.cornerR,
+    W: w.W, H: w.H, players: w.players, winNumber: w.winNumber, cfg: w.cfg, cornerR: w.map.cornerR, sides: w.sides, shared: w.sharedEconomy,
     menuOrder: w.menuOrder || COUCH_MENU_ORDER,
     planets: w.planets,
     nebulae: w.nebulae,

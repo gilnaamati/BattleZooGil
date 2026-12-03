@@ -267,6 +267,61 @@ for (let i = 0; i < 300; i++) w.step([mk(), mk()]);
   }
 }
 
+// 9g. team battles: allies don't fight, share planets without contesting them and win together; with a shared
+// economy they also share one energy pool and one production state
+{
+  const sides = { 1: 1, 2: 1, 3: 2, 4: 2 };
+  const tw = new World({ seed: 51, players: 4, mapStyle: 'random', sides });
+  for (let f = 0; f < 30; f++) tw.step([mk(), mk(), mk(), mk()]);
+  tw.structures = tw.structures.filter((x) => x.team === 0 && false);
+  const P = tw.planets.filter((q) => q.maxBuilding >= 8)[0];
+  const put = (team, def, k) => { const a = P.angle + k * P.buildingArc; const st = new Structure(tw.nextId(), def, team, P, a, P.x + Math.cos(a * Math.PI / 180) * P.size / 2, P.y - Math.sin(a * Math.PI / 180) * P.size / 2, tw.cfg.game); tw.structures.push(st); return st; };
+  ok(tw.allied(1, 2) && tw.allied(3, 4) && !tw.allied(1, 3) && !tw.allied(0, 1), 'sides: 1+2 against 3+4');
+  // a tower of player 1 next to an ally's ship and an enemy's ship
+  const tower = put(1, BUILDINGS[3], 0);
+  const ally = tw.spawnShip('dog_ship', 2, tower.x + 200, tower.y, null), foe = tw.spawnShip('dog_ship', 3, tower.x - 200, tower.y, null);
+  ally.hp = foe.hp = 1e6;
+  for (const sh of [ally, foe]) { sh.state = 'ready'; }
+  for (let f = 0; f < 240; f++) { tw.step([mk(), mk(), mk(), mk()]); ally.x = tower.x + 200; ally.y = tower.y; foe.x = tower.x - 200; foe.y = tower.y; ally.speed = foe.speed = 0; }
+  ok(ally.hp === 1e6 && foe.hp < 1e6, `towers shoot enemies, not allies (ally ${ally.hp === 1e6 ? 'untouched' : 'hit'}, enemy lost ${Math.round(1e6 - foe.hp)} hp)`);
+  // a planet with buildings of two allies is held (by the one with more buildings), an enemy building contests it
+  put(2, BUILDINGS[0], 2); put(2, BUILDINGS[0], 4);
+  tw.step([mk(), mk(), mk(), mk()]);
+  const heldBy = P.team;
+  put(3, BUILDINGS[0], 6);
+  tw.step([mk(), mk(), mk(), mk()]);
+  ok(heldBy === 2 && P.team === -1, `allies share a planet without contesting it (held by ${heldBy}); an enemy building contests it (${P.team})`);
+  // joint win: neither ally reaches the share alone, together they do
+  const tw2 = new World({ seed: 52, players: 4, mapStyle: 'random', sides });
+  tw2.structures = [];
+  const need = tw2.winNumber, half = Math.ceil(need / 2);
+  tw2.planets.slice(0, need).forEach((q, i) => { const team = i < half ? 1 : 2; const a = q.angle; tw2.structures.push(new Structure(tw2.nextId(), BUILDINGS[0], team, q, a, q.x + Math.cos(a * Math.PI / 180) * q.size / 2, q.y - Math.sin(a * Math.PI / 180) * q.size / 2, tw2.cfg.game)); });
+  for (let f = 0; f < 60 * 12 && !tw2.winner; f++) tw2.step([mk(), mk(), mk(), mk()]);
+  ok(tw2.winnerSide === 1 && tw2.winners.join() === '1,2' && Math.max(tw2.pilots[0].planets, tw2.pilots[1].planets) < need,
+    `joint win: ${tw2.pilots[0].planets} + ${tw2.pilots[1].planets} planets (need ${need}, share ${Math.round(tw2.winShare * 100)} % for 2 sides) → side 1 (players ${tw2.winners.join(' + ')}) wins`);
+  // shared economy: one pool, one production state
+  const ew = new World({ seed: 53, players: 4, mapStyle: 'random', sides, sharedEconomy: true });
+  const [p1, p2, p3] = ew.pilots;
+  const r0 = p1.res;
+  p1.res -= 50;
+  ok(p1.pool === p2.pool && p1.pool !== p3.pool && p2.res === r0 - 50 && r0 === 2 * ew.cfg.game.resStart && p3.res === 2 * ew.cfg.game.resStart,
+    `shared economy: allies have one pool (start ${r0} = 2 × ${ew.cfg.game.resStart}); player 1 spends 50 → player 2 has ${p2.res}`);
+  ew.structures = [];
+  const Q = ew.planets.filter((q) => q.maxBuilding >= 8)[0];
+  const putE = (team, def, k) => { const a = Q.angle + k * Q.buildingArc; ew.structures.push(new Structure(ew.nextId(), def, team, Q, a, Q.x + Math.cos(a * Math.PI / 180) * Q.size / 2, Q.y - Math.sin(a * Math.PI / 180) * Q.size / 2, ew.cfg.game)); };
+  putE(1, BUILDINGS[0], 0); putE(1, BUILDINGS[0], 1); // player 1: 2 generators (+6)
+  putE(2, BUILDINGS[2], 3); // player 2: a dog factory (-4) and nothing else
+  ew.step([mk(), mk(), mk(), mk()]);
+  ok(p2.prodState === 0 && p1.prodState === 0, `shared economy: the ally's generators run my factory at full speed (state ${p2.prodState})`);
+  const solo = new World({ seed: 53, players: 4, mapStyle: 'random', sides });
+  solo.structures = [];
+  const Q2 = solo.planets.filter((q) => q.maxBuilding >= 8)[0];
+  const a2 = Q2.angle + 3 * Q2.buildingArc;
+  solo.structures.push(new Structure(solo.nextId(), BUILDINGS[2], 2, Q2, a2, Q2.x + Math.cos(a2 * Math.PI / 180) * Q2.size / 2, Q2.y - Math.sin(a2 * Math.PI / 180) * Q2.size / 2, solo.cfg.game));
+  solo.step([mk(), mk(), mk(), mk()]);
+  ok(solo.pilots[1].prodState === 2, 'own economies: the same factory alone has no power (stopped)');
+}
+
 // 9d. player aura: own ships near their pilot don't age and fire faster; leaving resets their life (or not)
 for (const reset of [true, false]) {
   const cfg = makeConfig({ game: { auraResetLifeOnExit: reset } });

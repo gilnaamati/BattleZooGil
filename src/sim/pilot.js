@@ -64,9 +64,11 @@ export class Pilot {
     this.holdShown = 0; // pointer sweep towards the next building, -1..1 (signed), for drawing
     /** build menu order as shown on screen, top to bottom (menu numbers) */
     this.menuOrder = COUCH_MENU_ORDER;
-    // economy
-    this.res = this.g.resStart;
-    this.resMax = this.g.resMaxStart;
+    // economy (in a shared economy res and resMax live in the side's pool — see the accessors below)
+    /** @type {{res:number, resMax:number, leader:number, n:number}|null} */
+    this.pool = null;
+    this._res = this.g.resStart;
+    this._resMax = this.g.resMaxStart;
     this.resRate = this.g.resRate;
     this.resSupply = 0;
     this.resUsage = 0;
@@ -371,10 +373,19 @@ export class Pilot {
     this.animFrame += 0.5;
   }
 
-  /** Alarm 0 every second: add_res */
+  get res() { return this.pool ? this.pool.res : this._res; }
+  set res(v) { if (this.pool) this.pool.res = v; else this._res = v; }
+  get resMax() { return this.pool ? this.pool.resMax : this._resMax; }
+  set resMax(v) { if (this.pool) this.pool.resMax = v; else this._resMax = v; }
+
+  /** Alarm 0 every second: add_res. In a shared economy every ally adds their own income to the pool; only the
+   * side's first player grows its max (up to resMaxMax for each ally). */
   addRes() {
-    if (this.resMax < this.g.resMaxStart) this.resMax = this.g.resMaxStart;
-    if (this.resMax >= this.g.resMaxMax) this.resMax = this.g.resMaxMax; else this.resMax += this.g.resMaxRate;
+    const k = this.pool ? this.pool.n : 1;
+    if (!this.pool || this.pool.leader === this.team) {
+      if (this.resMax < this.g.resMaxStart * k) this.resMax = this.g.resMaxStart * k;
+      if (this.resMax >= this.g.resMaxMax * k) this.resMax = this.g.resMaxMax * k; else this.resMax += this.g.resMaxRate * k;
+    }
     if (this.res <= this.resMax) this.res += this.resRate;
     if (this.res >= this.resMax) this.res = Math.round(this.resMax);
   }
@@ -394,8 +405,8 @@ export class Pilot {
     this.resUsage = 0;
     this.resSupply = 0;
     let rate = this.g.resRate;
-    const mine = world.structures.filter((s) => s.team === this.team);
-    // production state first (legacy computed it inside the loop, same result)
+    // production state from my buildings — or, in a shared economy, from the whole side's
+    const mine = this.pool ? world.structures.filter((s) => s.team > 0 && world.allied(s.team, this.team)) : world.structures.filter((s) => s.team === this.team);
     if (true) {
       let supply = 0, usage = 0;
       for (const s of mine) { if (s.def.name === 'generator') supply += s.def.supply; else usage += s.def.supply; }
@@ -418,6 +429,7 @@ export class Pilot {
     for (const s of mine) {
       s.active = this.prodState !== 2 || (s.def.isGun && this.g.towersIgnoreProduction);
       s.prodFactor = this.prodFactor;
+      if (s.team !== this.team) continue; // income: only my own buildings (allies add theirs to the pool)
       if (s.def.name === 'generator') rate += s.def.supply;
       else if (s.active) rate += s.def.supply / this.prodFactor;
     }

@@ -136,6 +136,7 @@ export class AIPlayer {
       let e = perPlanet.get(s.planet);
       if (!e) { e = { total: 0, mine: 0, enemy: 0, myGuns: 0, myEyes: 0, enemyGuns: 0, myGens: 0 }; perPlanet.set(s.planet, e); }
       e.total++;
+      if (s.team !== this.team && world.allied(s.team, this.team)) { e.ally = (e.ally || 0) + 1; continue; } // an ally's
       if (s.team === this.team) {
         e.mine++;
         if (s.def.isGun) e.myGuns++;
@@ -159,7 +160,7 @@ export class AIPlayer {
     if (this.forceEnemy && world.pilots.some((p) => p.team === this.forceEnemy)) { this.enemy = this.forceEnemy; return; }
     if (--this.enemyTimer > 0 && world.pilots.some((p) => p.team === this.enemy)) return;
     this.enemyTimer = 300 / Math.max(1, this.reaction(world));
-    const foes = world.pilots.filter((p) => p.team !== this.team);
+    const foes = world.pilots.filter((p) => !world.allied(p.team, this.team));
     if (!foes.length) { this.enemy = 0; return; }
     const distTo = (team) => {
       let d = Infinity;
@@ -186,7 +187,7 @@ export class AIPlayer {
 
   threatened(world, P) {
     const r = world.cfg.game.aiThreatRange + P.size / 2;
-    for (const s of world.ships) if (s.team !== this.team && Math.abs(s.x - P.x) < r && Math.abs(s.y - P.y) < r && pdist(s.x, s.y, P.x, P.y) < r) return true;
+    for (const s of world.ships) if (!world.allied(s.team, this.team) && Math.abs(s.x - P.x) < r && Math.abs(s.y - P.y) < r && pdist(s.x, s.y, P.x, P.y) < r) return true;
     return false;
   }
 
@@ -413,11 +414,12 @@ export class AIPlayer {
     this.planetHistory.push([now, me.planets]);
     while (this.planetHistory.length && this.planetHistory[0][0] < now - 40 * 60) this.planetHistory.shift();
     const lost = Math.max(0, ...this.planetHistory.map((h) => h[1])) - me.planets;
-    const foes = world.pilots.filter((p) => p.team !== this.team);
+    const foes = world.pilots.filter((p) => !world.allied(p.team, this.team));
     if (!foes.length) return null;
-    const best = foes.reduce((a, b) => (b.planets > a.planets ? b : a));
+    const sp = (p) => world.sidePlanets(world.sideOf(p.team)); // planets of a whole side (team battles)
+    const best = foes.reduce((a, b) => (sp(b) > sp(a) ? b : a));
     // 1. someone is close to winning by planet share: everybody gangs up on them
-    if (world.winByShare && best.planets >= world.winNumber * 0.8 && best.planets > me.planets) return ['aggressive', 'stop the leader', best.team];
+    if (world.winByShare && sp(best) >= world.winNumber * 0.8 && sp(best) > sp(me)) return ['aggressive', 'stop the leader', best.team];
     // 2. losing planets, or several of ours under attack: dig in
     const mine = world.planets.filter((p) => p.team === this.team);
     // a planet counts as attacked when 3+ enemy fighters / bombers are close (one passing ship isn't an attack)
@@ -425,7 +427,7 @@ export class AIPlayer {
     const attacked = mine.filter((p) => {
       let n = 0;
       for (const s of world.ships) {
-        if (s.team === this.team || s.def.name === 'eye_ship') continue;
+        if (world.allied(s.team, this.team) || s.def.name === 'eye_ship') continue;
         if (Math.abs(s.x - p.x) < r0 && Math.abs(s.y - p.y) < r0 && ++n >= 3) return true;
       }
       return false;
@@ -435,7 +437,7 @@ export class AIPlayer {
     let fleet = 0;
     const r = g.aiThreatRange;
     for (const s of world.ships) {
-      if (s.team === this.team || s.def.name === 'eye_ship') continue;
+      if (world.allied(s.team, this.team) || s.def.name === 'eye_ship') continue;
       if (mine.some((p) => Math.abs(s.x - p.x) < r && Math.abs(s.y - p.y) < r)) fleet++;
     }
     if (fleet >= 8) return ['technology', 'enemy fleet nearby'];
@@ -637,6 +639,7 @@ export class AIPlayer {
       if (i.total >= T.maxBuilding) continue; // full
       const d = pdist(P.x, P.y, T.x, T.y) - P.size / 2 - T.size / 2;
       if (d > 3500) continue;
+      if (T.team > 0 && T.team !== this.team && world.allied(T.team, this.team)) continue; // an ally's planet: theirs to fill
       let s = d;
       if (T.team === 0) s /= D.neutral;
       else if (T.team === this.team) s *= capped ? 0.5 : 1.4;

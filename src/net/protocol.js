@@ -51,6 +51,8 @@ export function encodeMap(w) {
     // nebula circles in polar form around the centre (the client turns them by the frame number) + 'galaxy turns'
     nb: w.nebulae.map((c) => [r0(c.d), Math.round(c.a0 * 1e5) / 1e5, r0(c.r), c.id]),
     gx: w.galaxy ? 1 : 0,
+    // team battles: side of every player (empty in a free-for-all) and whether allies share their energy
+    sd: w.sides, se: w.sharedEconomy ? 1 : 0,
   };
 }
 
@@ -89,7 +91,7 @@ export function encodeSnapshot(w, team, events, view = null) {
     pr: w.projectiles.filter((b) => near(b.x, b.y)).map((b) => [b.id, BULLET_TYPES.indexOf(b.def.name), b.team, r1(b.x), r1(b.y),
       r0(b.direction), r1(b.wiggle)]),
     // minimap: enemy ships hidden in nebulae don't show
-    mm: w.ships.filter((s) => s.team === team || !w.nebulae.length || !w.inNebula(s.x, s.y)).map((s) => [r0(s.x / 20), r0(s.y / 20), s.team]),
+    mm: w.ships.filter((s) => w.allied(s.team, team) || !w.nebulae.length || !w.inNebula(s.x, s.y)).map((s) => [r0(s.x / 20), r0(s.y / 20), s.team]),
     mv: w.mapVersion,
     pp: w.planets.map((p) => [r0(p.x), r0(p.y), r0(p.angle), p.team]),
     ck: countsFor(w, team).map((c) => [c.n, c.ships]),

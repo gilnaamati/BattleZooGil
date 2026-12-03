@@ -155,7 +155,8 @@ export class NetClient {
   /** static map data (planet sizes etc.); positions come with every snapshot */
   applyMap(m) {
     this.map = { W: m.W, H: m.H, cornerR: m.cornerR || 0, winNumber: m.winNumber, players: m.players, mv: m.mv,
-      galaxy: !!m.gx, nebulae: (m.nb || []).map(([d, a0, r, id]) => ({ d, a0, r, id, x: 0, y: 0 })) };
+      galaxy: !!m.gx, nebulae: (m.nb || []).map(([d, a0, r, id]) => ({ d, a0, r, id, x: 0, y: 0 })),
+      sides: m.sd || {}, shared: !!m.se };
     const old = new Map((this.planetsStatic || []).map((p) => [p.id, p]));
     this.planetsStatic = m.planets.map(([id, x, y, size, frame, angle]) => {
       const o = old.get(id);
@@ -257,7 +258,7 @@ export class NetClient {
     return {
       events,
       vm: {
-        W: this.map.W, H: this.map.H, players: this.map.players, winNumber: this.map.winNumber,
+        W: this.map.W, H: this.map.H, players: this.map.players, winNumber: this.map.winNumber, sides: this.map.sides, shared: this.map.shared,
         cfg, cornerR: this.map.cornerR, menuOrder: this.init.menuOrder || ONLINE_MENU_ORDER,
         planets: this.planetsStatic, pilots, ships, structures, projectiles, nebulae: this.nebulaeAt(rf, cfg),
         minimap: b.mm.map((m) => ({ x: m[0] * 20, y: m[1] * 20, team: m[2] })),

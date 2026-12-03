@@ -160,6 +160,7 @@ $('in-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btn-
 $('btn-back').onclick = () => { net.disconnect(); hideOnline(); scene = 'title'; };
 $('btn-server').onclick = () => $('server-box').classList.toggle('hidden');
 $('btn-start').onclick = () => net.send({ t: 'start', params: loadOverrides() });
+document.querySelectorAll('button.mode').forEach((b) => { /** @type {any} */ (b).onclick = () => net.send({ t: 'mode', mode: /** @type {any} */ (b).dataset.mode }); });
 document.querySelectorAll('button.ai').forEach((b) => { /** @type {any} */ (b).onclick = () => net.send({ t: 'addAI', level: /** @type {any} */ (b).dataset.level }); });
 $('btn-leave').onclick = () => { net.send({ t: 'leave' }); };
 $('btn-copy').onclick = async () => {
@@ -257,12 +258,38 @@ function refreshOnlineUi() {
   const r = net.room;
   $('room-code').textContent = r.code;
   $('players').innerHTML = '';
+  const isHost0 = r.host === net.id, teamMode = r.mode && r.mode !== 'ffa';
+  document.querySelectorAll('button.mode').forEach((b) => {
+    const el = /** @type {any} */ (b);
+    el.classList.toggle('on', el.dataset.mode === (r.mode || 'ffa'));
+    el.disabled = !isHost0 || r.state !== 'lobby';
+  });
+  $('mode-note').textContent = !teamMode ? '' : r.mode === 'shared'
+    ? 'Team battle, shared energy: allies spend from one pool and share production. The whole team wins together.'
+    : 'Team battle: allies never fight and win together; each player has their own energy.';
+  // the colour each player will get: in team modes players are numbered side by side when the match starts
+  const order = teamMode && r.state === 'lobby' ? [...r.players].sort((a, b) => (a.side || 1) - (b.side || 1)) : r.players;
   r.players.forEach((p, i) => {
     const li = document.createElement('li');
     const dot = document.createElement('span');
     dot.className = 'dot';
-    dot.style.background = COLORS[p.team || i + 1];
+    dot.style.background = COLORS[(r.state === 'lobby' ? order.indexOf(p) + 1 : p.team) || i + 1];
     li.append(dot, `${p.name}${p.ai ? ` — ${p.ai}` : ''}${p.id === r.host ? '  ★ host' : ''}${p.id === net.id ? '  (you)' : ''}${p.on ? '' : '  (away)'}`);
+    if (teamMode) { // side picker: yourself, or anyone if you're the host
+      const box = document.createElement('span');
+      box.className = 'sidepick';
+      const canPick = r.state === 'lobby' && (p.id === net.id || isHost0);
+      for (const sd of [1, 2, 3, 4]) {
+        if (sd > 2 && !canPick && p.side !== sd) continue;
+        if (sd > 2 && r.players.length < 6 && p.side !== sd) continue; // teams 3 and 4 only for big rooms
+        const b = document.createElement('button');
+        b.textContent = `T${sd}`; b.className = p.side === sd ? 'on' : '';
+        b.disabled = !canPick;
+        b.onclick = () => net.send({ t: 'side', side: sd, id: p.id === net.id ? undefined : p.id });
+        box.append(b);
+      }
+      li.append(box);
+    }
     if (p.ai && r.host === net.id && r.state === 'lobby') {
       const rm = document.createElement('button');
       rm.className = 'rm'; rm.textContent = '×'; rm.title = 'remove this AI';
@@ -452,11 +479,23 @@ function drawPause() {
 }
 
 /** @param {number} winner @param {Record<number, any>} stats @param {number} frame @param {Record<number,string>} [names] */
-function drawResults(winner, stats, frame, names = {}, reason = '') {
+function drawResults(winner, stats, frame, names = {}, reason = '', winners = []) {
   ctx.fillStyle = 'rgba(0,0,0,0.7)';
   ctx.fillRect(0, 0, W, H);
-  const wn = names[winner] ? `${names[winner].toUpperCase()} WINS!` : `${TEAM_NAMES[winner].toUpperCase()} WINS!`;
-  drawText(ctx, wn, 960, 260, 110, COLORS[winner], 'center', 'middle');
+  const nameOf = (t) => (names[t] || TEAM_NAMES[t]).toUpperCase();
+  if (winners.length > 1) { // a team won: every member's name in their colour
+    const line = winners.map(nameOf).join(' + ') + ' WIN!';
+    const size = Math.min(90, Math.floor(1700 / (line.length * 0.62)));
+    let x = 960 - (line.length * size * 0.6) / 2;
+    winners.forEach((t, k) => {
+      const part = nameOf(t) + (k < winners.length - 1 ? ' + ' : ' WIN!');
+      drawText(ctx, part, x, 260, size, COLORS[t], 'left', 'middle');
+      x += part.length * size * 0.6;
+    });
+  } else {
+    const wn = `${nameOf(winner)} WINS!`;
+    drawText(ctx, wn, 960, 260, 110, COLORS[winner], 'center', 'middle');
+  }
   const why = { time: 'most planets when time ran out', share: 'held enough planets until the countdown ran out' };
   if (reason) drawText(ctx, why[reason] || '', 960, 340, 26, '#ccc', 'center', 'middle');
   const teams = Object.keys(stats).map(Number);
@@ -517,7 +556,7 @@ function draw() {
     if (net.end) {
       const names = {};
       for (const p of net.room?.players || []) if (p.team) names[p.team] = p.name;
-      drawResults(net.end.winner, net.end.stats, net.end.frame, names, net.end.reason);
+      drawResults(net.end.winner, net.end.stats, net.end.frame, names, net.end.reason, net.end.winners || []);
       drawText(ctx, 'ENTER for the lobby', 960, 800, 30, '#fff', 'center', 'middle');
     }
     return;

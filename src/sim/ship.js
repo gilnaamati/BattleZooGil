@@ -168,7 +168,7 @@ export class Ship {
       this.ctl.down = dist < this.def.stopDistance / 2;
       // legacy quirk kept: "diff < 10" is not abs(), so ships also fire when the target is off to one side
       this.ctl.shoot = dist < this.def.stopDistance * 2 && diff < 10;
-      if (dist > this.def.radarRange || tar.hp <= 0 || tar.team === this.team) this.state = 'ready';
+      if (dist > this.def.radarRange || tar.hp <= 0 || world.allied(tar.team, this.team)) this.state = 'ready';
     } else {
       this.state = 'ready';
     }
@@ -184,7 +184,7 @@ export class Ship {
   aiCharge(world) {
     const d = this.def, tar = this.tar;
     this.charging = false;
-    if (!tar || tar.dead || tar.hp <= 0 || tar.team === this.team) { this.state = 'ready'; return; }
+    if (!tar || tar.dead || tar.hp <= 0 || world.allied(tar.team, this.team)) { this.state = 'ready'; return; }
     if (tar !== this.chargeTar) { this.chargeTar = tar; this.charge = 0; this.chargeNeed = d.chargeFrames; }
     const { diff, dist } = this.steerTo(tar.x, tar.y, d.turnAccel / 3);
     if (dist > d.radarRange) { this.state = 'ready'; return; }

@@ -32,7 +32,7 @@ export class Projectile {
       this.wiggle = world.rng.random(d.wiggle * 2) - d.wiggle;
       const spread = d.spread;
       for (const e of world.enemiesOf(d.targets)) {
-        if (e.team === this.team) continue;
+        if (world.allied(e.team, this.team)) continue;
         if (pdist(e.x, e.y, this.x, this.y) < d.laserRange) {
           const a = pdir(this.x, this.y, e.x, e.y);
           if (Math.abs(compareAngles(a, this.direction)) < spread / 2) e.hp -= d.damage;
@@ -68,7 +68,7 @@ export class Blast {
   step(/** @type {World} */ world) {
     // Legacy damaged friend and foe alike; we only hurt enemies (the team field was set but unused).
     for (const e of world.enemiesOf(this.targets)) {
-      if (e.team !== this.team && pdist(e.x, e.y, this.x, this.y) < this.radius) e.hp -= this.damage;
+      if (!world.allied(e.team, this.team) && pdist(e.x, e.y, this.x, this.y) < this.radius) e.hp -= this.damage;
     }
     if (--this.life <= 0) this.dead = true;
   }

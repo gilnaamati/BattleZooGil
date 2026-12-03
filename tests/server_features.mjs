@@ -66,6 +66,29 @@ await sleep(1500);
 const mono = frames.every((f, i) => i === 0 || f > frames[i - 1]);
 ok(frames.length > 10 && mono && Math.max(...frames) < oldFrame, `after starting a new room only its snapshots arrive (${frames.length} snapshots, frames ${frames[0]}..${frames[frames.length - 1]}, old match was at ${oldFrame})`);
 ok(late.last.room.players.every((p) => p.name !== 'Gil'), 'the old room no longer lists the host');
+// team battles: the host picks the mode, players / AIs get sides, allies sit next to each other, the match knows the sides
+{
+  const h = await mk('Teamhost'); await sleep(150);
+  h.send({ t: 'create' }); await sleep(150);
+  for (const lv of ['easy', 'easy', 'easy']) h.send({ t: 'addAI', level: lv });
+  await sleep(200);
+  h.send({ t: 'mode', mode: 'shared' }); await sleep(150);
+  let r = h.last.room;
+  const sidesNow = r.players.map((p) => p.side).join('');
+  ok(r.mode === 'shared' && sidesNow === '1212', `team mode: players split into two sides (${sidesNow})`);
+  const bot = r.players[1];
+  h.send({ t: 'side', id: bot.id, side: 1 }); await sleep(100); // the host moves an AI…
+  h.send({ t: 'side', id: r.players[2].id, side: 2 }); await sleep(100);
+  h.send({ t: 'side', id: r.players[3].id, side: 2 }); await sleep(150);
+  r = h.last.room;
+  ok(r.players.map((p) => p.side).join('') === '1122', `the host can move players between sides (${r.players.map((p) => p.side).join('')})`);
+  h.send({ t: 'start', params: {} }); await sleep(500);
+  const init = h.last.start?.init;
+  ok(init && JSON.stringify(init.sd) === JSON.stringify({ 1: 1, 2: 1, 3: 2, 4: 2 }) && init.se === 1, `the match has sides ${JSON.stringify(init?.sd)} and a shared economy (${init?.se})`);
+  await sleep(1500);
+  const pl = h.last.s.pl;
+  ok(pl[0][9] === pl[1][9] && pl[2][9] === pl[3][9], `allies show the same (shared) energy: ${pl.map((q) => q[9]).join(' / ')}`);
+}
 srv.kill();
 console.log(fail ? fail + ' FAILED' : 'ALL PASSED');
 process.exit(fail ? 1 : 0);

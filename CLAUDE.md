@@ -22,4 +22,6 @@
 - Public game server: https://battlezoo.onrender.com (Render free plan, Frankfurt, Docker, connected as a
   public repo → no auto-deploy: after server changes the user/Claude must click Manual Deploy in Render).
 - Pages deploys automatically: pushing `main` triggers `.github/workflows/pages.yml` → `gh-pages`.
-- Decisions so far: players may board (and capture) enemy ships; one player per side (no shared teams).
+- Decisions so far: players may board (and capture) enemy ships (an ally's ship is only borrowed). Online modes: free-for-all,
+  team battles (`World` opts `sides` = team→side; `world.allied(a, b)` for every friend/foe check) and team battles with a
+  shared economy (`sharedEconomy`: allies' `res`/`resMax` live in `world.pools[side]`).

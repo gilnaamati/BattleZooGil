@@ -887,7 +887,11 @@ function drawPlanetBar(ctx, vm, x, y, w, h, names = {}) {
     else if (p.team === -1) contested++;
     else neutral++;
   }
-  const segs = vm.pilots.map((p) => ({ team: p.team, n: counts.get(p.team) || 0 })).filter((s) => s.n > 0).sort((a, b) => b.n - a.n);
+  const sideOf = (t) => vm.sides?.[t] ?? t;
+  const sideN = (t) => vm.pilots.reduce((k, p) => k + (sideOf(p.team) === sideOf(t) ? counts.get(p.team) || 0 : 0), 0);
+  // players with planets, the biggest side first and allies next to each other
+  const segs = vm.pilots.map((p) => ({ team: p.team, n: counts.get(p.team) || 0 })).filter((s) => s.n > 0)
+    .sort((a, b) => sideN(b.team) - sideN(a.team) || sideOf(a.team) - sideOf(b.team) || b.n - a.n);
   segs.push({ team: -1, n: contested }, { team: 0, n: neutral });
   panel(ctx, x - 6, y - 5, w + 12, h + 10, 0.75);
   let cx = x;
@@ -928,22 +932,39 @@ function drawPlanetBar(ctx, vm, x, y, w, h, names = {}) {
  */
 /** players and planet counts (top-left), with the match clock and ping */
 function drawScoreboard(ctx, vm, me, extra = {}) {
-  const rows = [...vm.pilots].sort((a, b) => b.planets - a.planets);
+  // team battles: players grouped by side (the side with most planets first), with a line per side
+  const sideOf = (t) => vm.sides?.[t] ?? t;
+  const teamMode = !!vm.sides && Object.keys(vm.sides).length > 0;
+  const sideTotal = (s) => vm.pilots.reduce((n, p) => n + (sideOf(p.team) === s ? p.planets : 0), 0);
+  /** @type {any[]} */
+  let rows = [...vm.pilots].sort((a, b) => b.planets - a.planets);
+  if (teamMode) {
+    const sides = [...new Set(rows.map((p) => sideOf(p.team)))].sort((a, b) => sideTotal(b) - sideTotal(a));
+    rows = sides.flatMap((s) => [{ side: s, total: sideTotal(s), first: rows.find((p) => sideOf(p.team) === s).team }, ...rows.filter((p) => sideOf(p.team) === s)]);
+  }
   // AI play styles are only passed in spectator view: then each row gets a second, small line
   const styles = extra.styles || {};
   const withStyles = rows.some((p) => styles[p.team]);
   const rowH = withStyles ? 44 : 30, pw = withStyles ? 440 : 330;
   panel(ctx, 16, 16, pw, 54 + rows.length * rowH);
-  text(ctx, shareWins(vm) ? `Hold ${vm.winNumber} of ${vm.planets.length} planets` : `${vm.planets.length} planets · most wins`, 30, 28, 18, '#bbb');
+  text(ctx, shareWins(vm) ? (teamMode ? `Teams: hold ${vm.winNumber} of ${vm.planets.length}` : `Hold ${vm.winNumber} of ${vm.planets.length} planets`) : `${vm.planets.length} planets · most wins`, 30, 28, 18, '#bbb');
   const clk = clockText(vm);
   if (clk) text(ctx, clk.text, pw + 2, 28, 18, clk.color, 'right');
   rows.forEach((p, i) => {
     const y = 58 + i * rowH;
+    if (p.side) { // a side's line: its players' colours and the side's planets together
+      const members = vm.pilots.filter((q) => sideOf(q.team) === p.side);
+      members.forEach((q, k) => { ctx.fillStyle = colorOf(q.team); ctx.fillRect(30 + k * 10, y + 4, 8, 14); });
+      const mine = members.some((q) => q.team === me);
+      text(ctx, `TEAM ${p.side}${vm.shared ? ' · shared energy' : ''}${mine ? ' (you)' : ''}`, 40 + members.length * 10, y + 1, 16, '#ffd21e');
+      text(ctx, String(p.total), pw, y, 22, '#ffd21e', 'right');
+      return;
+    }
     if (styles[p.team]) text(ctx, styles[p.team], 56, y + 23, 12, '#9ab');
     ctx.fillStyle = colorOf(p.team);
-    ctx.beginPath(); ctx.arc(38, y + 10, 8, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(teamMode ? 52 : 38, y + 10, 8, 0, Math.PI * 2); ctx.fill();
     const nm = (extra.names?.[p.team] || TEAM_NAMES[p.team]) + (extra.connected && extra.connected[p.team] === false ? ' (away)' : '');
-    text(ctx, nm.slice(0, 18), 56, y, 20, p.team === me ? '#fff' : '#ccc');
+    text(ctx, nm.slice(0, 18), teamMode ? 70 : 56, y, 20, p.team === me ? '#fff' : '#ccc');
     text(ctx, String(p.planets), pw, y, 22, colorOf(p.team), 'right');
   });
   if (extra.ping !== undefined) text(ctx, `${extra.ping} ms`, pw + 30, 20, 16, '#888', 'left');

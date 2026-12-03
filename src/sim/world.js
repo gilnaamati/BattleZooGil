@@ -16,7 +16,7 @@ import { Projectile, Blast } from './weapons.js';
 export class World {
   /**
    * @param {{seed?:number, players?:number, menuOrder?:number[], cfg?:import('./data.js').Config,
-   *   mapStyle?:'classic'|'circular'|'rectangle'|'random'}} [opts]
+   *   mapStyle?:'classic'|'circular'|'rectangle'|'random', sides?:Record<number, number>, sharedEconomy?:boolean}} [opts]
    */
   constructor(opts = {}) {
     /** all parameters for this game (see data.js makeConfig) */
@@ -34,6 +34,16 @@ export class World {
     this.events = [];
     const players = Math.max(1, Math.min(g.maxPlayers, opts.players ?? 2));
     this.players = players;
+    /**
+     * Team battles: sides[team] = the side (alliance) a player is on; allies never fight, hold planets together and
+     * win together. Without sides every player is their own side (free-for-all).
+     * @type {Record<number, number>}
+     */
+    this.sides = { ...(opts.sides || {}) };
+    /** allies share one energy pool and one production state (one army, several leaders) */
+    this.sharedEconomy = !!opts.sharedEconomy && Object.keys(this.sides).length > 0;
+    /** @type {Record<number, {res:number, resMax:number, leader:number, n:number}>} shared energy per side */
+    this.pools = {};
     const map = createMap(this.rng, () => this._id++, players, this.cfg, /** @type {any} */ (opts.mapStyle || g.couchMapStyle));
     this.map = map;
     this.planets = map.planets;
@@ -52,6 +62,9 @@ export class World {
     this.countdown = null;
     /** @type {number} 0 = still playing */
     this.winner = 0;
+    this.winnerSide = 0;
+    /** @type {number[]} */
+    this.winners = [];
     /** @type {'share'|'time'|''} how the match was won */
     this.winReason = '';
     /** @type {Record<number, {shipsBuilt:number, shipsLost:number, buildingsBuilt:number, buildingsLost:number}>} */
@@ -164,9 +177,21 @@ export class World {
   get W() { return this.map.W; }
   get H() { return this.map.H; }
   /** share of all planets needed for the share win: depends on the number of players */
+  /** the side a team is on (itself in a free-for-all; 0 neutral and -1 contested stay as they are) */
+  sideOf(team) { return team > 0 ? (this.sides[team] ?? team) : team; }
+  /** same player, or players on the same side */
+  allied(a, b) { return a === b || (a > 0 && b > 0 && this.sideOf(a) === this.sideOf(b)); }
+  /** the players on a side */
+  sideTeams(side) { return this.pilots.filter((p) => this.sideOf(p.team) === side).map((p) => p.team); }
+  /** how many sides are playing */
+  get sideCount() { return new Set(this.pilots.map((p) => this.sideOf(p.team))).size; }
+  /** planets held by a side (all its players together) */
+  sidePlanets(side) { return this.pilots.reduce((n, p) => n + (this.sideOf(p.team) === side ? p.planets : 0), 0); }
+
   get winShare() {
     const g = this.cfg.game;
-    return Math.min(1, Math.max(g.winShareMin, g.winShareRandom + g.winSharePerPlayer * (this.players - 2)));
+    const n = Object.keys(this.sides).length ? this.sideCount : this.players; // team battles: per side
+    return Math.min(1, Math.max(g.winShareMin, g.winShareRandom + g.winSharePerPlayer * (n - 2)));
   }
   /** planets needed for the share win (the classic duel map keeps its fixed number) */
   get winNumber() {
@@ -177,14 +202,22 @@ export class World {
     this.stats[team] = { shipsBuilt: 0, shipsLost: 0, buildingsBuilt: 0, buildingsLost: 0 };
     const pilot = new Pilot(this._id++, team, sp.x, sp.y, this.cfg);
     if (this.menuOrder) pilot.menuOrder = this.menuOrder;
+    if (this.sharedEconomy) { // allies pour their starting energy into one pool
+      const side = this.sideOf(team), g = this.cfg.game;
+      const pool = (this.pools[side] ||= { res: 0, resMax: 0, leader: team, n: 0 });
+      pool.n++; pool.res += g.resStart; pool.resMax += g.resMaxStart;
+      pilot.pool = pool;
+    }
     this.pilots.push(pilot);
     return pilot;
   }
 
-  /** A player joins a running game: the map grows by one player area with that player's planets. */
-  addPlayer() {
+  /** A player joins a running game: the map grows by one player area with that player's planets.
+   * @param {number} [side] team battles: the side they join */
+  addPlayer(side = 0) {
     const team = this.pilots.reduce((m, p) => Math.max(m, p.team), 0) + 1;
     if (team > this.cfg.game.maxPlayers) return null;
+    if (side && Object.keys(this.sides).length) this.sides[team] = side;
     const before = new Set(this.planets);
     const { spawn, dx, dy } = expandMap(this.rng, () => this._id++, this.cfg, this.map);
     if (dx || dy) this.shiftAll(dx, dy);
@@ -415,7 +448,7 @@ export class World {
     if (prefer) {
       let pb = null, pd = Infinity;
       for (const e of this.ships) {
-        if (e.def.name !== prefer || e.team === me.team || e.dead || e.hp <= 0) continue;
+        if (e.def.name !== prefer || this.allied(e.team, me.team) || e.dead || e.hp <= 0) continue;
         const d = pdist(e.x, e.y, me.x, me.y);
         if (d < pd && d < range && this.canSee(me, e)) { pd = d; pb = e; }
       }
@@ -423,7 +456,7 @@ export class World {
     }
     let best = null, bd = Infinity;
     for (const e of this.enemiesOf(targets)) {
-      if (e.team === me.team || e.dead || e.hp <= 0) continue;
+      if (this.allied(e.team, me.team) || e.dead || e.hp <= 0) continue;
       const d = pdist(e.x, e.y, me.x, me.y);
       if (d < bd && d < range && (e.kind !== 'ship' || this.canSee(me, e))) { bd = d; best = e; }
     }
@@ -433,7 +466,7 @@ export class World {
   nearestEnemyInRadius(me, targets, radius) {
     let best = null, bd = Infinity;
     for (const e of this.enemiesOf(targets)) {
-      if (e.team === me.team || e.dead) continue;
+      if (this.allied(e.team, me.team) || e.dead) continue;
       const d = pdist(e.x, e.y, me.x, me.y);
       if (d < radius + e.radius && d < bd) { bd = d; best = e; }
     }
@@ -456,7 +489,11 @@ export class World {
 
   /** what a building costs this team right now: base cost + costStep for every one it already owns */
   costOf(team, def) {
-    return def.cost + (def.costStep ? def.costStep * (this.owned(team)[def.name] || 0) : 0);
+    if (!def.costStep) return def.cost;
+    // a shared economy counts the whole side's buildings (generators get dearer for everyone)
+    const teams = this.sharedEconomy ? this.sideTeams(this.sideOf(team)) : [team];
+    const n = teams.reduce((k, t) => k + (this.owned(t)[def.name] || 0), 0);
+    return def.cost + def.costStep * n;
   }
 
   // ---------------- actions ----------------
@@ -503,8 +540,8 @@ export class World {
     pilot.ship = ship;
     pilot.state = 'on_ship';
     ship.pilotRef = pilot;
-    // Boarding an enemy ship captures it (legacy did this on the first shot fired).
-    if (ship.team !== pilot.team) {
+    // Boarding an enemy ship captures it (legacy did this on the first shot fired); an ally's ship is only borrowed.
+    if (!this.allied(ship.team, pilot.team)) {
       ship.team = pilot.team;
       ship.state = 'ready';
       ship.tar = null;
@@ -546,21 +583,33 @@ export class World {
     this.emit({ type: 'message', team: s.team, text: 'WARNING! BUILDINGS DESTROYED!', color: 'red' });
   }
 
+  /**
+   * A planet belongs to the player whose buildings are on it; buildings of two sides make it contested (-1). In team
+   * battles allies can build on the same planet without contesting it: it counts for their side, held by the ally
+   * with the most buildings there (the current holder keeps it on a tie).
+   */
   updatePlanetOwnership() {
     for (const p of this.planets) {
       let team = 0, neutralGuns = false;
+      /** @type {Record<number, number>} */
+      const count = {};
       for (const s of this.structures) {
         if (s.planet !== p || s.dead) continue;
         if (s.team === 0) { neutralGuns = true; continue; }
+        count[s.team] = (count[s.team] || 0) + 1;
         if (team === 0) team = s.team;
-        else if (team !== s.team) { team = -1; break; } // contested
+        else if (team > 0 && !this.allied(team, s.team)) team = -1; // contested
+      }
+      if (team > 0) { // one side: the ally with the most buildings holds it
+        for (const [t, n] of Object.entries(count)) if (n > (count[team] || 0) || (n === count[team] && +t === p.team)) team = +t;
       }
       if (neutralGuns && team > 0) team = -1; // a neutral tower still stands: nobody owns this planet yet
       if (team !== p.team) {
         const old = p.team;
         p.team = team;
-        if (team > 0) this.emit({ type: 'message', team, text: 'PLANET CONQUERED', color: 'green' });
-        if (old > 0) this.emit({ type: 'message', team: old, text: 'PLANET LOST', color: 'red' });
+        const handover = team > 0 && old > 0 && this.allied(team, old); // between allies: no news
+        if (team > 0 && !handover) this.emit({ type: 'message', team, text: 'PLANET CONQUERED', color: 'green' });
+        if (old > 0 && !handover) this.emit({ type: 'message', team: old, text: 'PLANET LOST', color: 'red' });
       }
     }
   }
@@ -573,28 +622,34 @@ export class World {
   /** time is up and the top planet count is shared: play on until it breaks */
   get overtime() { return this.timeLeft === 0 && !this.winner; }
 
-  /** @param {number} team @param {'share'|'time'} reason */
+  /** @param {number} team @param {'share'|'time'} reason — in team battles the whole side wins */
   declareWinner(team, reason) {
     this.winner = team;
     this.winReason = reason;
-    this.emit({ type: 'win', team, reason });
+    this.winnerSide = this.sideOf(team);
+    /** @type {number[]} every player who won (the whole side) */
+    this.winners = this.sideTeams(this.winnerSide);
+    this.emit({ type: 'win', team, reason, teams: this.winners });
   }
 
   updateCountdown() {
+    // everything is counted per side (a side is one player in a free-for-all)
+    const sides = [...new Set(this.pilots.map((p) => this.sideOf(p.team)))];
+    const lead = (side) => this.pilots.find((p) => this.sideOf(p.team) === side); // the side's first player
     if (this.timeLeft === 0) {
       // time limit: most planets wins; a tie plays on until someone leads
-      const sorted = [...this.pilots].sort((a, b) => b.planets - a.planets);
-      if (sorted.length && (sorted.length === 1 || sorted[0].planets > sorted[1].planets)) {
-        this.declareWinner(sorted[0].team, 'time');
+      const sorted = sides.map((s) => [s, this.sidePlanets(s)]).sort((a, b) => b[1] - a[1]);
+      if (sorted.length && (sorted.length === 1 || sorted[0][1] > sorted[1][1])) {
+        this.declareWinner(lead(sorted[0][0]).team, 'time');
         return;
       }
     }
     const win = this.winNumber, share = this.winByShare;
-    // which win (if any) this player is holding right now
-    const holding = (p) => (share && p.planets >= win ? 'share' : '');
+    // which win (if any) this side is holding right now
+    const holding = (p) => (share && this.sidePlanets(this.sideOf(p.team)) >= win ? 'share' : '');
     if (!this.countdown) {
       const leader = this.pilots.find((p) => holding(p));
-      if (leader) this.countdown = { team: leader.team, count: this.cfg.game.winCountdownSeconds, timer: 60 };
+      if (leader) this.countdown = { team: lead(this.sideOf(leader.team)).team, count: this.cfg.game.winCountdownSeconds, timer: 60 };
       return;
     }
     const holder = this.pilots.find((p) => p.team === this.countdown?.team);
