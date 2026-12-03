@@ -1,8 +1,8 @@
 // @ts-check
 // The renderer draws a "view model": plain objects with only what's needed on screen.
 // Local (couch) games build it straight from the World; online games build it from snapshots.
-import { countsFor, treeRow } from '../net/protocol.js';
-import { COUCH_MENU_ORDER } from '../sim/data.js';
+import { countsFor, treeRow } from '../net/protocol.js?v=b292873';
+import { COUCH_MENU_ORDER } from '../sim/data.js?v=b292873';
 
 /**
  * @typedef {{x:number,y:number,size:number,frame:number,angle:number,team:number}} VPlanet

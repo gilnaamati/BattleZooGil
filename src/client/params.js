@@ -1,7 +1,7 @@
 // @ts-check
 // Parameter overrides chosen on the parameters page, kept in this browser (localStorage).
 // Couch games use them directly; an online host sends them to the server when starting a match.
-import { makeConfig } from '../sim/data.js';
+import { makeConfig } from '../sim/data.js?v=b292873';
 
 const KEY = 'bz.params';
 

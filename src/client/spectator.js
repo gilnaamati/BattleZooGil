@@ -2,7 +2,7 @@
 // Spectator mode: a free camera over the whole map. Tab toggles it (couch and online). Drag with the mouse
 // (or a finger) to move, mouse wheel to zoom around the cursor, click the minimap to jump there, WASD pans
 // online. The players' controls keep working while it is on.
-import { W, H } from './render.js';
+import { W, H } from './render.js?v=b292873';
 
 export const spec = { on: false, x: 0, y: 0, zoom: 1 };
 

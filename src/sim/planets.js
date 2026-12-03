@@ -6,7 +6,7 @@
 // arranged in rows to form one rectangular map with rounded corners. Each area gets the same number of
 // building spots, split over a random number of randomly placed planets, so maps are fair but never
 // symmetrical. A player joining mid-game adds one more area as a strip along the right or bottom edge.
-import { pdist, ldx, ldy } from './gm.js';
+import { pdist, ldx, ldy } from './gm.js?v=b292873';
 
 /** @typedef {import('./gm.js').Rng} Rng */
 /** @typedef {import('./data.js').Config} Config */

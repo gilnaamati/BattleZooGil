@@ -1,18 +1,18 @@
 // @ts-check
 // Bootstrap, scenes and the fixed 60 Hz loop.
 // Scenes: title → couch (local split screen) | online (lobby overlay) → onlineGame.
-import { World } from '../sim/world.js';
-import { VERSION } from './version.js';
-import { GAME } from '../sim/data.js';
-import { loadAssets, drawSprite } from './assets.js';
-import { inputOpts, initInput, readPlayer, readOnline, heldKeys, isHeld, keyPressed, clearPressed, gamepads, padPressedAny, latchPads, endTick, typing } from './input.js';
-import { renderCouch, renderOnline, renderSpectator, spectatorMinimapRect, drawBuildTree, TREE_KEYS, addEffects, addMessages, stepEffects, clearEffects, text as drawText, W, H, COLORS, TEAM_NAMES } from './render.js';
-import { fromWorld } from './viewmodel.js';
-import { unlockAudio, play, toggleMute, alertTone } from './audio.js';
-import { NetClient, defaultServerUrl, normalizeServer } from './net.js';
-import { loadOverrides, saveOverrides, countChanged, currentConfig } from './params.js';
-import { applyConfig } from '../sim/data.js';
-import { spec, initSpectator, toggleSpectator, resetSpectator, setSpectatorMap, panScreen, spectatorView } from './spectator.js';
+import { World } from '../sim/world.js?v=b292873';
+import { VERSION } from './version.js?v=b292873';
+import { GAME } from '../sim/data.js?v=b292873';
+import { loadAssets, drawSprite } from './assets.js?v=b292873';
+import { inputOpts, initInput, readPlayer, readOnline, heldKeys, isHeld, keyPressed, clearPressed, gamepads, padPressedAny, latchPads, endTick, typing } from './input.js?v=b292873';
+import { renderCouch, renderOnline, renderSpectator, spectatorMinimapRect, drawBuildTree, TREE_KEYS, addEffects, addMessages, stepEffects, clearEffects, text as drawText, W, H, COLORS, TEAM_NAMES } from './render.js?v=b292873';
+import { fromWorld } from './viewmodel.js?v=b292873';
+import { unlockAudio, play, toggleMute, alertTone } from './audio.js?v=b292873';
+import { NetClient, defaultServerUrl, normalizeServer } from './net.js?v=b292873';
+import { loadOverrides, saveOverrides, countChanged, currentConfig } from './params.js?v=b292873';
+import { applyConfig } from '../sim/data.js?v=b292873';
+import { spec, initSpectator, toggleSpectator, resetSpectator, setSpectatorMap, panScreen, spectatorView } from './spectator.js?v=b292873';
 
 const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('game'));
 const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));

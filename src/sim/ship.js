@@ -1,6 +1,6 @@
 // @ts-check
 // Port of obj_u_ship_01 + init_ship / apply_controls / set_move_ship / ai_* scripts.
-import { ldx, ldy, pdir, pdist, compareAngles } from './gm.js';
+import { ldx, ldy, pdir, pdist, compareAngles } from './gm.js?v=b292873';
 
 /** @typedef {import('./world.js').World} World */
 /** @typedef {import('./pilot.js').Pilot} Pilot */

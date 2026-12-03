@@ -1,8 +1,8 @@
 // @ts-check
 // Online client: WebSocket connection, lobby state, and snapshot interpolation into a ViewModel.
-import { makeConfig, ONLINE_MENU_ORDER } from '../sim/data.js';
-import { SHIP_TYPES, BULLET_TYPES, ANIMS, STATES, packInput } from '../net/protocol.js';
-import { placeNebulaCircles } from '../sim/nebula.js';
+import { makeConfig, ONLINE_MENU_ORDER } from '../sim/data.js?v=b292873';
+import { SHIP_TYPES, BULLET_TYPES, ANIMS, STATES, packInput } from '../net/protocol.js?v=b292873';
+import { placeNebulaCircles } from '../sim/nebula.js?v=b292873';
 
 /** @typedef {import('./viewmodel.js').ViewModel} ViewModel */
 

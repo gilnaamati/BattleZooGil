@@ -3,7 +3,7 @@
 // around planets (it thins out where a planet is close). Circles are stored in polar form around the map centre and
 // turn with the galaxy: each circle at the angular speed of a planet circling at that distance. So their positions
 // follow from the frame number alone, and the client computes them the same way (nothing to send per frame).
-import { pdist } from './gm.js';
+import { pdist } from './gm.js?v=b292873';
 
 /** @typedef {{d:number, a0:number, r:number, id:number, x:number, y:number}} NebulaCircle */
 /** @typedef {{id:number, minX:number, minY:number, maxX:number, maxY:number}} NebulaBox */

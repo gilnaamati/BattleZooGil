@@ -9,8 +9,8 @@
 // It also has a target personality: it picks on the closest enemy, the weakest one, or whoever is winning.
 // It never stands still: with nothing to do it runs back and forth, and a long wait for energy sends it to
 // another planet.
-import { Rng, pdir, pdist, compareAngles, angleDiff } from './gm.js';
-import { GAME, AI_STYLES, AI_STYLE_LABELS, aiStylesFor, BUILD_TREE, treeParent } from './data.js';
+import { Rng, pdir, pdist, compareAngles, angleDiff } from './gm.js?v=b292873';
+import { GAME, AI_STYLES, AI_STYLE_LABELS, aiStylesFor, BUILD_TREE, treeParent } from './data.js?v=b292873';
 
 /** @typedef {import('./world.js').World} World */
 /** @typedef {import('./pilot.js').Pilot} Pilot */

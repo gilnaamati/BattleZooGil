@@ -15,7 +15,7 @@
 //   {t:'s', ...snapshot}                   see encodeSnapshot
 //   {t:'end', winner, stats}
 //   {t:'error', msg} | {t:'pong', c}
-import { SHIPS, BULLETS } from '../sim/data.js';
+import { SHIPS, BULLETS } from '../sim/data.js?v=b292873';
 
 export const SHIP_TYPES = Object.keys(SHIPS);
 export const BULLET_TYPES = Object.keys(BULLETS);

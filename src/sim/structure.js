@@ -1,7 +1,7 @@
 // @ts-check
 // Port of obj_planet_structure + init_structure / get_vars_b.
-import { STRUCTURE_RADIUS } from './data.js';
-import { pdir, pdist, angleDiff } from './gm.js';
+import { STRUCTURE_RADIUS } from './data.js?v=b292873';
+import { pdir, pdist, angleDiff } from './gm.js?v=b292873';
 
 /** @typedef {import('./world.js').World} World */
 /** @typedef {import('./data.js').BuildingDef} BuildingDef */

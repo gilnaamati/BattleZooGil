@@ -1,6 +1,6 @@
 // @ts-check
 // Port of obj_u_bullet_01, obj_missile, obj_laser and obj_explosion (damage part).
-import { ldx, ldy, pdir, pdist, compareAngles } from './gm.js';
+import { ldx, ldy, pdir, pdist, compareAngles } from './gm.js?v=b292873';
 
 /** @typedef {import('./world.js').World} World */
 /** @typedef {import('./data.js').BulletDef} BulletDef */

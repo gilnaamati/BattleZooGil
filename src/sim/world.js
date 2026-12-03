@@ -1,14 +1,14 @@
 // @ts-check
 // The simulation. No DOM, no rendering: step(inputs) advances one 60 Hz frame.
 // Event order mirrors GameMaker: begin step -> alarms -> step -> motion -> end step.
-import { makeConfig } from './data.js';
-import { Rng, pdist, ldx, ldy } from './gm.js';
-import { createMap, expandMap, roundedRectSdf } from './planets.js';
-import { growNebulae, placeNebulaCircles } from './nebula.js';
-import { Pilot, EMPTY_INPUT } from './pilot.js';
-import { Ship } from './ship.js';
-import { Structure } from './structure.js';
-import { Projectile, Blast } from './weapons.js';
+import { makeConfig } from './data.js?v=b292873';
+import { Rng, pdist, ldx, ldy } from './gm.js?v=b292873';
+import { createMap, expandMap, roundedRectSdf } from './planets.js?v=b292873';
+import { growNebulae, placeNebulaCircles } from './nebula.js?v=b292873';
+import { Pilot, EMPTY_INPUT } from './pilot.js?v=b292873';
+import { Ship } from './ship.js?v=b292873';
+import { Structure } from './structure.js?v=b292873';
+import { Projectile, Blast } from './weapons.js?v=b292873';
 
 /** @typedef {import('./pilot.js').PlayerInput} PlayerInput */
 /** @typedef {{type:string, [k:string]:any}} SimEvent */
