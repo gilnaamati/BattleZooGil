@@ -1,6 +1,6 @@
 // @ts-check
 // Port of obj_man_2 (the bunny pilot) + player_controls / count_res / add_res / build_structure.
-import { COUCH_MENU_ORDER } from './data.js';
+import { COUCH_MENU_ORDER, BUILD_TREE } from './data.js';
 import { ldx, ldy, pdir, pdist, compareAngles } from './gm.js';
 
 /** @typedef {import('./world.js').World} World */
@@ -53,6 +53,9 @@ export class Pilot {
     this.jetAim = -1; // where the jetpack would push now (degrees), -1 on a planet or ship (for drawing)
     /** @type {Ship|null} the ship called with Up in the air (only it comes to pick you up) */
     this.callShip = null;
+    this.upFromJump = false; // build-tree mode: Up was the jump; it calls ships only after a fresh press
+    /** @type {any} build-tree mode: what the two build buttons would do here (see treeOptions) */
+    this.treeOpt = null;
     /** @type {Ship|null} null = not on a ship (legacy: my_ship = self) */
     this.ship = null;
     this.selected = 1; // building menu 1..6
@@ -163,11 +166,20 @@ export class Pilot {
     this.state = this.pusher ? 'on_planet' : 'in_space';
     this.xVec = xNew; this.yVec = yNew;
 
+    // build-tree mode: on a planet Up jumps, Down sells, and the two buttons (shoot / jump) are build A / B.
+    // The Up that made you jump doesn't call a ship until it's released and pressed again.
+    const tree = this.g.buildMode === 'tree';
+    const grounded = this.state === 'on_planet' && !this.ship;
+    const jumpPress = tree && grounded ? this.pressed.up : this.pressed.jump;
+    if (tree && grounded && this.pressed.up) this.upFromJump = true;
+    if (!c.up) this.upFromJump = false;
+    const upHeld = c.up && !this.upFromJump;
+
     if (c.right) { this.xSelf += this.g.playerMoveSpeed; this.selfMoving = true; }
     if (c.left) { this.xSelf -= this.g.playerMoveSpeed; this.selfMoving = true; }
     if (this.xSelf < 0) this.facing = -1; else if (this.xSelf > 0) this.facing = 1;
 
-    if (this.pressed.jump) {
+    if (jumpPress) {
       if (this.ship) {
         world.leaveShip(this); // this press only leaves the ship
       } else if (this.state === 'on_planet') {
@@ -185,11 +197,25 @@ export class Pilot {
       }
     }
 
+    // build-tree mode: what the two buttons would do here (also drawn above the pilot), then do it
+    this.treeOpt = tree ? this.treeOptions(world) : null;
+    if (tree && this.state === 'on_planet' && !this.ship) {
+      const o = this.treeOpt;
+      if (o && o.target && this.pressed.down) world.sellStructure(this, o.target);
+      else if (o && (this.pressed.shoot || this.pressed.jump)) {
+        const k = this.pressed.shoot ? 0 : 1, def = o.defs[k];
+        if (def && this.res >= o.costs[k]) {
+          if (o.target) world.upgradeStructure(this, o.target, def, o.costs[k]);
+          else world.buildStructure(this, def);
+          this.treeOpt = this.treeOptions(world);
+        }
+      }
+    }
     const step = Math.max(1, Math.round(this.g.buildHoldStepSeconds * 60));
     const ord = this.menuOrder, nOrd = ord.length;
     const move = (dir) => { const i = ord.indexOf(this.selected); this.selected = ord[(i + dir + nOrd) % nOrd]; };
     const onGround = this.state === 'on_planet' && !this.ship;
-    if (onGround) {
+    if (onGround && !tree) {
       // the menu is drawn top-to-bottom, so down = next item (clockwise on the wheel); both directions wrap around
       if (!this.g.buildHoldWheel) {
         if (this.pressed.down) move(1);
@@ -234,7 +260,7 @@ export class Pilot {
     // calling a ship: hold Up in the air → your nearest ship (in pickupOrderRange) is picked and comes for you,
     // and you float (less gravity, damped speed). Released, landed or aboard → nobody comes.
     const inAir = !this.ship && this.state !== 'on_planet';
-    if (inAir && c.up) {
+    if (inAir && upHeld) {
       const cs = this.callShip;
       if (!cs || cs.dead || cs.hp <= 0 || cs.pilotRef || cs.team !== this.team ||
         pdist(cs.x, cs.y, this.x, this.y) > this.g.pickupOrderRange * 1.2) this.callShip = world.nearestOwnShip(this, this.g.pickupOrderRange);
@@ -252,7 +278,7 @@ export class Pilot {
         const sn = surf(nearest);
         if (closing && (sn < surf(this.jetFrom) * this.g.jetpackSwitchRatio || sn < this.g.jetpackSwitchDistance)) this.jetFrom = nearest;
       }
-      const cs = c.up ? this.callShip : null;
+      const cs = upHeld ? this.callShip : null;
       this.jetWant = cs ? pdir(this.x, this.y, cs.x, cs.y)
         : this.jetFrom ? pdir(this.jetFrom.x, this.jetFrom.y, this.x, this.y) : 90;
       this.jetAim = this.g.jetpackDirection === 'smart' || cs ? this.jetWant : -1;
@@ -272,7 +298,7 @@ export class Pilot {
       } else {
         let dir = 90; // screen up
         const mode = this.g.jetpackDirection;
-        if (mode === 'smart' || (this.callShip && c.up)) {
+        if (mode === 'smart' || (this.callShip && upHeld)) {
           // the direction is chosen when the jetpack starts and kept until jump is released
           if (this.jetDir == null) this.jetDir = this.jetWant;
           dir = this.jetDir;
@@ -292,7 +318,7 @@ export class Pilot {
     }
 
     // grab a nearby ship (any team — boarding an enemy captures it): in the air with Up held, jetpack or not
-    if (!this.ship && this.state !== 'on_planet' && c.up) {
+    if (!this.ship && this.state !== 'on_planet' && upHeld) {
       const s = world.nearestShip(this.x, this.y, this.g.shipPickupRadius);
       if (s && s.hp > 0 && !s.pilotRef) { world.boardShip(this, s); this.callShip = null; }
     }
@@ -306,6 +332,29 @@ export class Pilot {
     const rel = pdir(p.x, p.y, this.x, this.y) - p.angle;
     const ang = p.angle + Math.round(rel / p.buildingArc) * p.buildingArc;
     return { planet: p, angle: ang, x: p.x + ldx(p.size / 2, ang), y: p.y + ldy(p.size / 2, ang) };
+  }
+
+  /**
+   * Build-tree mode: standing on your own building → its two upgrades (and Down sells it for half of everything it
+   * cost); on a free spot → the two root buildings; next to anyone else's building → nothing.
+   * @returns {{target:any, defs:(import('./data.js').BuildingDef|undefined)[], costs:number[], sell:number}|null}
+   */
+  treeOptions(/** @type {World} */ world) {
+    if (this.state !== 'on_planet' || !this.pusher || this.ship) return null;
+    let near = null, nd = this.g.structureRadius;
+    for (const s of world.structures) {
+      if (s.dead) continue;
+      const d = pdist(this.x, this.y, s.x, s.y);
+      if (d <= nd) { nd = d; near = s; }
+    }
+    const B = world.cfg.buildings, find = (n) => B.find((b) => b.name === n);
+    if (near && near.team !== this.team) return null;
+    if (near) {
+      const defs = (BUILD_TREE[near.def.name] || []).map(find);
+      return { target: near, defs, costs: defs.map((d) => (d ? d.cost : 0)), sell: Math.floor((near.paid || 0) / 2) };
+    }
+    const defs = BUILD_TREE.root.map(find);
+    return { target: null, defs, costs: defs.map((d) => (d ? world.costOf(this.team, d) : 0)), sell: 0 };
   }
 
   /** dig_legal_check */

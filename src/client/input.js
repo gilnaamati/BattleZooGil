@@ -68,9 +68,13 @@ export function latchPads() {
 
 const btn = (g, i) => !!(g && g.buttons[i] && g.buttons[i].pressed);
 
+/** Space is P1's spare jump key, except in build-tree mode, where it opens the build tree. */
+export const inputOpts = { spaceIsJump: true };
+
 /** @param {number} player 0 or 1 @returns {PlayerInput} */
 export function readPlayer(player) {
-  const k = KEYMAP[player];
+  const k0 = KEYMAP[player];
+  const k = inputOpts.spaceIsJump ? k0 : { ...k0, jump: k0.jump.filter((c) => c !== 'Space') };
   /** @type {PlayerInput} */
   const inp = {
     up: any(k.up), down: any(k.down), left: any(k.left), right: any(k.right),

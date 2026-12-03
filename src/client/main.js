@@ -5,8 +5,8 @@ import { World } from '../sim/world.js';
 import { VERSION } from './version.js';
 import { GAME } from '../sim/data.js';
 import { loadAssets, drawSprite } from './assets.js';
-import { initInput, readPlayer, readOnline, heldKeys, isHeld, keyPressed, clearPressed, gamepads, padPressedAny, latchPads, endTick, typing } from './input.js';
-import { renderCouch, renderOnline, renderSpectator, spectatorMinimapRect, addEffects, addMessages, stepEffects, clearEffects, text as drawText, W, H, COLORS, TEAM_NAMES } from './render.js';
+import { inputOpts, initInput, readPlayer, readOnline, heldKeys, isHeld, keyPressed, clearPressed, gamepads, padPressedAny, latchPads, endTick, typing } from './input.js';
+import { renderCouch, renderOnline, renderSpectator, spectatorMinimapRect, drawBuildTree, TREE_KEYS, addEffects, addMessages, stepEffects, clearEffects, text as drawText, W, H, COLORS, TEAM_NAMES } from './render.js';
 import { fromWorld } from './viewmodel.js';
 import { unlockAudio, play, toggleMute, alertTone } from './audio.js';
 import { NetClient, defaultServerUrl, normalizeServer } from './net.js';
@@ -225,8 +225,9 @@ function saveWin() {
     timeLimitMinutes: num('win-min', GAME.timeLimitMinutes, 0.5),
   };
   const ov = loadOverrides();
-  ov.game ||= {};
-  for (const k of WIN_KEYS) { if (vals[k] === GAME[k]) delete ov.game[k]; else ov.game[k] = vals[k]; }
+  const set = ov.buildMode === 'tree' ? (ov.tree ||= {}) : ov; // the parameter set of the chosen build mode
+  set.game ||= {};
+  for (const k of WIN_KEYS) { if (vals[k] === GAME[k]) delete set.game[k]; else set.game[k] = vals[k]; }
   saveOverrides(ov);
 }
 // at least one condition stays on: unticking the last one ticks the other
@@ -338,7 +339,17 @@ net.onChange = () => {
 };
 
 // ---------------- update (60 Hz) ----------------
+let showTree = false; // build-tree mode: Space (or a gamepad's Back) shows / hides the tree overview
+function treeToggle(mode) {
+  inputOpts.spaceIsJump = mode !== 'tree';
+  if (mode !== 'tree') { showTree = false; return; }
+  if (!typing() && (keyPressed('Space') || padPressedAny([8]))) showTree = !showTree;
+}
+
 function update() {
+  // (before `confirm`, which would swallow the Space press)
+  if (scene === 'couch' && world) treeToggle(world.cfg.game.buildMode);
+  else if (scene === 'onlineGame') treeToggle(net.cfg?.game?.buildMode);
   const confirm = keyPressed('Enter') || keyPressed('Space') || padPressedAny(START);
   if (!typing() && keyPressed('KeyM')) muted = toggleMute();
 
@@ -536,6 +547,7 @@ function draw() {
         setSpectatorMap(vm.W, vm.H, spectatorMinimapRect(vm));
         renderSpectator(ctx, vm, spec, net.team, { ping: net.ping, names, connected, styles });
       } else renderOnline(ctx, vm, net.team, { ping: net.ping, names, connected, held: heldKeys() });
+      if (showTree && vm.cfg.game.buildMode === 'tree') drawBuildTree(ctx, vm, 960, 130, TREE_KEYS.online, me ? me.res : Infinity);
     } else {
       drawBackdrop();
       drawText(ctx, 'Waiting for the server…', 960, 540, 40, '#fff', 'center', 'middle');
@@ -567,6 +579,7 @@ function draw() {
       setSpectatorMap(vm.W, vm.H, spectatorMinimapRect(vm));
       renderSpectator(ctx, vm, spec, null, {});
     } else renderCouch(ctx, vm);
+    if (showTree && vm.cfg.game.buildMode === 'tree') drawBuildTree(ctx, vm, 960, 150, ['A', 'B'], Infinity, 'A = F (left player) / L (right player)   ·   B = G / K   ·   ↑ jumps');
   }
   drawNotice(localNotice);
   if (scene === 'pause') drawPause();

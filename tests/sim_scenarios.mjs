@@ -322,6 +322,41 @@ for (let i = 0; i < 300; i++) w.step([mk(), mk()]);
   ok(solo.pilots[1].prodState === 2, 'own economies: the same factory alone has no power (stopped)');
 }
 
+// 9h. build-tree mode: X/Z build a power station / an eye factory on an empty spot, upgrade an own building to
+// one of its two children, Down sells it for half of everything paid, Up jumps (and that Up doesn't call a ship)
+{
+  const cfg = makeConfig({ buildMode: 'tree' });
+  const ww = new World({ seed: 61, cfg });
+  const p = ww.pilots[0];
+  for (let f = 0; f < 400 && p.state !== 'on_planet'; f++) ww.step([mk(), mk()]);
+  ww.structures = ww.structures.filter((s) => s.team !== 1);
+  p.resMax = 1000; p.res = 500;
+  ww.step([mk(), mk()]);
+  const tap = (o) => { ww.step([mk(o), mk()]); ww.step([mk(), mk()]); };
+  const mine = () => ww.structures.filter((s) => s.team === 1 && !s.dead);
+  const o0 = p.treeOpt;
+  ok(p.state === 'on_planet' && o0 && !o0.target && o0.defs.map((d) => d.name).join() === 'generator,eye_factory',
+    `tree mode: on an empty spot the two options are ${o0 && o0.defs.map((d) => d.name).join(' / ')}`);
+  const r0 = p.res;
+  tap({ shoot: true });
+  const g = mine()[0];
+  ok(mine().length === 1 && g.def.name === 'generator' && p.res === r0 - g.paid, `X builds a power station (paid ${g && g.paid})`);
+  const o1 = p.treeOpt;
+  ok(o1 && o1.target === g && o1.defs.map((d) => d.name).join() === 'turret,octo_factory', `standing on it: options ${o1 && o1.defs.map((d) => d.name).join(' / ')}`);
+  tap({ shoot: true });
+  const tur = mine()[0];
+  ok(mine().length === 1 && tur.def.name === 'turret' && tur.paid === g.paid + cfg.buildings.find((b) => b.name === 'turret').cost,
+    `X again upgrades it to a turret in place (paid ${tur.paid} in all)`);
+  const r1 = p.res;
+  tap({ down: true });
+  ok(mine().length === 0 && p.res === r1 + Math.floor(tur.paid / 2), `Down sells it: +${p.res - r1} (half of ${tur.paid})`);
+  tap({ jump: true });
+  ok(mine().length === 1 && mine()[0].def.name === 'eye_factory', 'Z builds an eye factory');
+  ww.step([mk({ up: true }), mk()]);
+  for (let f = 0; f < 30; f++) ww.step([mk({ up: true }), mk()]);
+  ok(p.state !== 'on_planet' && !p.callShip, `Up jumps (state ${p.state}) and keeping it held doesn't call a ship`);
+}
+
 // 9d. player aura: own ships near their pilot don't age and fire faster; leaving resets their life (or not)
 for (const reset of [true, false]) {
   const cfg = makeConfig({ game: { auraResetLifeOnExit: reset } });

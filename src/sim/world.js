@@ -318,6 +318,12 @@ export class World {
 
   /** Where the pilot would build right now (for the ghost preview), or null. */
   ghostFor(p) {
+    if (this.cfg.game.buildMode === 'tree') { // the empty spot you're standing at (drawn as a silhouette)
+      const o = p.treeOpt;
+      if (!o || o.target) return null;
+      const s = p.buildSlot();
+      return s ? { x: s.x, y: s.y, angle: s.angle, sprite: o.defs[0].sprite } : null;
+    }
     if (p.state !== 'on_planet' || !p.canBuild(this)) return null;
     const s = p.buildSlot();
     return s ? { x: s.x, y: s.y, angle: s.angle, sprite: p.building.sprite } : null;
@@ -503,11 +509,36 @@ export class World {
     if (!slot) return;
     const cost = this.costOf(pilot.team, def);
     const s = new Structure(this.nextId(), def, pilot.team, slot.planet, slot.angle, slot.x, slot.y, this.cfg.game);
+    s.paid = cost;
     this.structures.push(s);
     this.ownedFrame = -1; // recount
     pilot.res -= cost;
     this.stats[pilot.team].buildingsBuilt++;
     this.emit({ type: 'sound', name: 'build', x: s.x, y: s.y });
+  }
+
+  /** build-tree mode: replace a building by one of its upgrades (same spot, a fresh production clock) */
+  upgradeStructure(pilot, old, def, cost) {
+    const s = new Structure(this.nextId(), def, pilot.team, old.planet, old.angle, old.x, old.y, this.cfg.game);
+    s.paid = (old.paid || 0) + cost;
+    old.dead = true; // removed quietly (no explosion, not "lost")
+    this.structures = this.structures.filter((x) => x !== old);
+    this.structures.push(s);
+    this.ownedFrame = -1;
+    pilot.res -= cost;
+    this.stats[pilot.team].buildingsBuilt++;
+    this.emit({ type: 'sound', name: 'build', x: s.x, y: s.y });
+  }
+
+  /** build-tree mode: take a building down and get half of what it cost (all its tiers) back */
+  sellStructure(pilot, s) {
+    const refund = Math.floor((s.paid || 0) / 2);
+    s.dead = true;
+    this.structures = this.structures.filter((x) => x !== s);
+    this.ownedFrame = -1;
+    pilot.res = Math.min(Math.max(pilot.res, pilot.resMax), pilot.res + refund);
+    this.emit({ type: 'explosion', x: s.x, y: s.y, size: 20, life: 15 });
+    this.emit({ type: 'sound', name: 'explode1', x: s.x, y: s.y, vol: 0.5 });
   }
 
   spawnShip(type, team, x, y, creator, sound = false) {

@@ -2,7 +2,7 @@
 // Renderer: couch split-screen (original dashboard art) and online full-screen view with its own HUD.
 // Everything is drawn from a ViewModel (see viewmodel.js), so local and online games share this code.
 import { ldx, ldy, pdist } from '../sim/gm.js';
-import { SPRITES, drawSprite, teamSheet } from './assets.js';
+import { SPRITES, drawSprite, teamSheet, silhouetteSheet } from './assets.js';
 
 /** @typedef {import('./viewmodel.js').ViewModel} ViewModel */
 /** @typedef {import('./viewmodel.js').VPilot} VPilot */
@@ -145,7 +145,7 @@ function healthbar(ctx, x, y, frac) {
  * World view centred on `focus`, drawn into a port of the canvas.
  * @param {CanvasRenderingContext2D} ctx @param {ViewModel} vm
  * @param {{x:number,y:number}} focus
- * @param {{x:number,y:number,w:number,h:number,anchorY:number,zoom?:number,me?:number|null}} port zoom < 1 shows more of the world; me = whose aura is drawn brighter
+ * @param {{x:number,y:number,w:number,h:number,anchorY:number,zoom?:number,me?:number|null,keys?:string[]}} port zoom < 1 shows more of the world; me = whose aura is drawn brighter
  */
 function drawView(ctx, vm, focus, port) {
   ensureStars(vm);
@@ -225,7 +225,23 @@ function drawView(ctx, vm, focus, port) {
     for (const s of vm.structures) {
       if (pdist(s.x, s.y, p.x, p.y) < 90) { ctx.beginPath(); ctx.arc(s.x, s.y, G.structureRadius, 0, Math.PI * 2); ctx.stroke(); }
     }
-    if (p.ghost) unit(ctx, vm.cfg.buildings[p.selected - 1].sprite, p.team, p.ghost.x, p.ghost.y, 1, 1, p.ghost.angle, 0.3);
+    if (vm.cfg.game.buildMode === 'tree') {
+      // build-tree mode: a pale silhouette on the free spot; a pulsing ring around the own building you stand on
+      const t = p.tree;
+      if (p.ghost && t && t[0] >= 0) {
+        const pulse = 0.32 + 0.14 * Math.sin(performance.now() / 220);
+        drawSprite(ctx, silhouetteSheet(vm.cfg.buildings[t[0]].sprite), 0, p.ghost.x, p.ghost.y, 1, 1, p.ghost.angle, pulse);
+      } else if (t && t[5] && p.team === port.me) {
+        const s = nearestStructure(vm, p);
+        if (s) {
+          ctx.save();
+          ctx.strokeStyle = colorOf(p.team); ctx.lineWidth = 3;
+          ctx.globalAlpha = 0.45 + 0.3 * Math.sin(performance.now() / 220);
+          ctx.beginPath(); ctx.arc(s.x, s.y, 46, 0, Math.PI * 2); ctx.stroke();
+          ctx.restore();
+        }
+      }
+    } else if (p.ghost) unit(ctx, vm.cfg.buildings[p.selected - 1].sprite, p.team, p.ghost.x, p.ghost.y, 1, 1, p.ghost.angle, 0.3);
   }
 
   // calling a ship: a line from the pilot to the ship that's coming; where the jetpack would push
@@ -281,7 +297,10 @@ function drawView(ctx, vm, focus, port) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
     ctx.fillText(p.name || 'P' + p.team, p.x + ldx(48, p.imageAngle + 90), p.y + ldy(48, p.imageAngle + 90) + 5);
-    if (p.team === port.me) drawBuildWheel(ctx, vm, p);
+    if (p.team === port.me) {
+      if (vm.cfg.game.buildMode === 'tree') drawTreeOptions(ctx, vm, p, port.keys || TREE_KEYS.online);
+      else drawBuildWheel(ctx, vm, p);
+    }
   }
 
   // explosions
@@ -426,6 +445,105 @@ const wheelState = new Map();
  * hour set by buildWheelPointer, and the wheel turns so the selected building sits in the ring.
  * @param {CanvasRenderingContext2D} ctx @param {ViewModel} vm @param {VPilot} p
  */
+/** the key letters for build option A / B (A = shoot key, B = jump key) */
+export const TREE_KEYS = { online: ['X', 'Z'], p1: ['F', 'G'], p2: ['L', 'K'] };
+
+/** own building of this pilot's team closest to them (the one the tree options act on) */
+function nearestStructure(vm, p) {
+  let best = null, bd = vm.cfg.game.structureRadius + 1;
+  for (const s of vm.structures) {
+    if (s.team !== p.team) continue;
+    const d = pdist(s.x, s.y, p.x, p.y);
+    if (d < bd) { bd = d; best = s; }
+  }
+  return best;
+}
+
+/**
+ * Build-tree mode: the two things the build keys would make here, floating above the pilot (screen-upright),
+ * each with its key letter, icon and cost (red = can't afford); "↓ sell +N" when standing on an own building.
+ */
+function drawTreeOptions(ctx, vm, p, keys) {
+  const t = p.tree;
+  if (!t || p.state !== 'on_planet' || p.onShip) return;
+  const B = vm.cfg.buildings;
+  const up = p.imageAngle + 90;
+  const opts = [0, 1].filter((k) => t[k] >= 0);
+  const cw = 96, ch = 64, gap = 10;
+  const total = Math.max(cw, opts.length * cw + (opts.length - 1) * gap);
+  // far enough "above" the pilot (away from the planet) that the upright cards clear the pilot and its name
+  const ext = Math.abs(Math.cos(up * Math.PI / 180)) * total / 2 + Math.abs(Math.sin(up * Math.PI / 180)) * (ch / 2 + (t[5] ? 26 : 0));
+  const dist = 66 + ext;
+  const cx = p.x + ldx(dist, up), cy = p.y + ldy(dist, up);
+  ctx.save();
+  opts.forEach((k, j) => {
+    const b = B[t[k]], cost = t[2 + k], ok = p.res >= cost;
+    const x = cx - total / 2 + j * (cw + gap), y = cy - ch / 2;
+    ctx.globalAlpha = 0.85;
+    ctx.fillStyle = 'rgba(6,8,20,0.8)';
+    ctx.strokeStyle = ok ? colorOf(p.team) : 'rgba(150,150,170,0.6)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(x, y, cw, ch, 8); else ctx.rect(x, y, cw, ch);
+    ctx.fill(); ctx.stroke();
+    ctx.globalAlpha = ok ? 1 : 0.5;
+    unit(ctx, b.sprite, p.team, x + 30, y + 30, 0.55, 0.55, 0);
+    // key letter
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = ok ? colorOf(p.team) : '#556';
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(x + cw - 30, y + 6, 24, 24, 5); else ctx.rect(x + cw - 30, y + 6, 24, 24);
+    ctx.fill();
+    text(ctx, keys[k], x + cw - 18, y + 19, 16, '#000', 'center', 'middle');
+    text(ctx, String(cost), x + cw - 18, y + 46, 15, ok ? '#fff' : UI_RED, 'center', 'middle');
+    text(ctx, short(b), x + 30, y + ch - 8, 11, '#ccd', 'center', 'middle');
+  });
+  if (t[5]) {
+    const sy = opts.length ? cy + ch / 2 + 16 : cy;
+    text(ctx, `↓ sell +${t[4]}`, cx, sy, 15, '#ffd21e', 'center', 'middle');
+  }
+  ctx.restore();
+}
+
+/** Build-tree mode overview (Space): the whole tree with costs and keys, drawn centred at (cx, y). */
+export function drawBuildTree(ctx, vm, cx, y, keys = TREE_KEYS.online, res = Infinity, note = '') {
+  const B = vm.cfg.buildings;
+  const byName = (n) => B.find((b) => b.name === n);
+  const ROOT = ['generator', 'eye_factory'];
+  const KIDS = { generator: ['turret', 'octo_factory'], eye_factory: ['dog_factory', 'bird_factory'] };
+  const w = 680, h = 340, x = cx - w / 2;
+  panel(ctx, x, y, w, h, 0.9);
+  text(ctx, 'BUILD TREE', cx, y + 24, 22, '#fff', 'center', 'middle');
+  text(ctx, `empty spot: ${keys[0]} / ${keys[1]} builds · on your building: ${keys[0]} / ${keys[1]} upgrades, ↓ sells (half back) · Space closes`,
+    cx, y + 52, 12, '#aab', 'center', 'middle');
+  if (note) text(ctx, note, cx, y + 70, 12, '#ffd21e', 'center', 'middle');
+  const node = (b, nx, ny, key) => {
+    panel(ctx, nx - 62, ny - 42, 124, 84, 0.85);
+    unit(ctx, b.sprite, 1, nx - 26, ny - 6, 0.6, 0.6, 0);
+    ctx.fillStyle = '#ffd21e';
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(nx + 14, ny - 34, 24, 24, 5); else ctx.rect(nx + 14, ny - 34, 24, 24);
+    ctx.fill();
+    text(ctx, key, nx + 26, ny - 21, 15, '#000', 'center', 'middle');
+    text(ctx, String(b.cost), nx + 26, ny + 6, 16, res >= b.cost ? '#fff' : UI_RED, 'center', 'middle');
+    text(ctx, b.label, nx, ny + 30, 12, '#ccd', 'center', 'middle');
+  };
+  ROOT.forEach((rn, i) => {
+    const rb = byName(rn);
+    if (!rb) return;
+    const rx = cx + (i ? 1 : -1) * 160, ry = y + 140;
+    KIDS[rn].forEach((kn, j) => {
+      const kb = byName(kn);
+      if (!kb) return;
+      const kx = rx + (j ? 1 : -1) * 72, ky = y + 272;
+      ctx.strokeStyle = 'rgba(200,210,255,0.5)'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(rx, ry + 42); ctx.lineTo(kx, ky - 42); ctx.stroke();
+      node(kb, kx, ky, keys[j]);
+    });
+    node(rb, rx, ry, keys[i]);
+  });
+}
+
 function drawBuildWheel(ctx, vm, p) {
   const order = vm.menuOrder, n = order.length;
   const now = performance.now();
@@ -682,7 +800,7 @@ function drawDashboard(ctx, vm) {
     text(ctx, String(Math.round(p.resMax)), h.maxR, 857, 18, '#fff', h.alignM);
     text(ctx, (p.resRate >= 0 ? '+' : '') + p.resRate.toFixed(1), h.maxR, 936, 18, '#fff', h.alignM);
     text(ctx, String(p.planets), p.team === 1 ? 894 : 1002, 6, 30, colorOf(p.team), p.team === 1 ? 'right' : 'left');
-    drawSprite(ctx, 'spr_select_circle', 0, h.sel, 795 + (p.selected - 1) * 46, h.flip, 1);
+    if (vm.cfg.game.buildMode !== 'tree') drawSprite(ctx, 'spr_select_circle', 0, h.sel, 795 + (p.selected - 1) * 46, h.flip, 1);
     drawSprite(ctx, 'spr_prod', p.prodState, h.prod, 994);
     drawMessage(ctx, p.team, h.info, 690);
     if (p.ship) text(ctx, `${p.ship.name.replace('_', ' ').toUpperCase()}  HP ${Math.ceil(p.ship.hp)}`, h.info, 740, 18, colorOf(p.team), 'center', 'middle');
@@ -746,8 +864,8 @@ function drawMinimap(ctx, vm, r, me, cam = null) {
 export function renderCouch(ctx, vm) {
   ctx.clearRect(0, 0, W, H);
   const [p1, p2] = vm.pilots;
-  if (p1) drawView(ctx, vm, p1, { x: 0, y: 0, w: 960, h: 1080, anchorY: 360, me: 1 });
-  if (p2) drawView(ctx, vm, p2, { x: 960, y: 0, w: 960, h: 1080, anchorY: 360, me: 2 });
+  if (p1) drawView(ctx, vm, p1, { x: 0, y: 0, w: 960, h: 1080, anchorY: 360, me: 1, keys: TREE_KEYS.p1 });
+  if (p2) drawView(ctx, vm, p2, { x: 960, y: 0, w: 960, h: 1080, anchorY: 360, me: 2, keys: TREE_KEYS.p2 });
   drawDashboard(ctx, vm);
   drawPlanetBar(ctx, vm, 660, 80, 600, 20);
 }
@@ -810,6 +928,15 @@ function keyActions(vm, mine) {
   const none = '—';
   if (mine.onShip) {
     return { up: 'thrust', down: 'reverse', left: 'turn left', right: 'turn right', x: 'fire', z: 'jump out of ship' };
+  }
+  if (mine.state === 'on_planet' && vm.cfg.game.buildMode === 'tree') {
+    const t = mine.tree, opt = (k) => {
+      if (!t || t[k] < 0) return none;
+      const b = B[t[k]], verb = t[5] ? 'upgrade to' : 'build';
+      return mine.res >= t[2 + k] ? `${verb} ${short(b)} (${t[2 + k]})` : `${verb} ${short(b)} — need ${t[2 + k]}`;
+    };
+    return { up: 'jump', down: t && t[5] ? `sell this building (+${t[4]})` : none, left: 'walk left', right: 'walk right',
+      x: opt(0), z: opt(1) };
   }
   if (mine.state === 'on_planet') {
     const cur = B[mine.selected - 1];
@@ -1035,7 +1162,7 @@ export function renderOnline(ctx, vm, me, extra = {}) {
   order.forEach((menu, row) => {
     const i = menu - 1, b = vm.cfg.buildings[i];
     const y = menuTop + row * (rowH + 4);
-    const sel = mine.selected === menu;
+    const sel = vm.cfg.game.buildMode === 'tree' ? !!mine.tree && (mine.tree[0] === i || mine.tree[1] === i) : mine.selected === menu;
     const cost = mine.costs?.[i] ?? b.cost; // generators get dearer the more you own
     const afford = mine.res >= cost;
     const cnt = mine.counts?.[i];

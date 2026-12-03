@@ -10,7 +10,7 @@
 // It never stands still: with nothing to do it runs back and forth, and a long wait for energy sends it to
 // another planet.
 import { Rng, pdir, pdist, compareAngles, angleDiff } from './gm.js';
-import { GAME, AI_STYLES, AI_STYLE_LABELS, aiStylesFor } from './data.js';
+import { GAME, AI_STYLES, AI_STYLE_LABELS, aiStylesFor, BUILD_TREE, treeParent } from './data.js';
 
 /** @typedef {import('./world.js').World} World */
 /** @typedef {import('./pilot.js').Pilot} Pilot */
@@ -241,7 +241,9 @@ export class AIPlayer {
     if (me.state === 'on_planet' && me.pusher) {
       this.jetHold = false;
       const P = me.pusher;
-      if (plan.kind === 'build' && plan.planet === P) {
+      if (plan.kind === 'build' && plan.planet === P && world.cfg.game.buildMode === 'tree') {
+        this.treeBuild(world, me, P, plan, out, press);
+      } else if (plan.kind === 'build' && plan.planet === P) {
         const slotAngle = P.angle + plan.slot * P.buildingArc;
         const d = angleDiff(pdir(P.x, P.y, me.x, me.y), slotAngle);
         const tolerance = P.buildingArc * 0.3;
@@ -275,7 +277,7 @@ export class AIPlayer {
         const want = pdir(P.x, P.y, plan.target.x, plan.target.y);
         const d = angleDiff(pdir(P.x, P.y, me.x, me.y), want);
         if (Math.abs(d) > 12) { if (d > 0) out.left = true; else out.right = true; }
-        else if (press('jump')) plan.launched = true;
+        else if (press(world.cfg.game.buildMode === 'tree' ? 'up' : 'jump')) plan.launched = true; // tree mode: Up jumps
       } else {
         this.idleRun(world, me, out);
       }
@@ -283,6 +285,42 @@ export class AIPlayer {
       this.steerInAir(world, me, plan.target, out, press);
     }
     return this.emitTap(out);
+  }
+
+  /**
+   * Build-tree mode: the plan names the building it wants. A root (generator / eye factory) is built on the free
+   * slot with its button; anything else is an upgrade: walk to one of our buildings it grows from on this planet
+   * and press its button — or, if there is none, build that parent on the free slot first.
+   */
+  treeBuild(world, me, P, plan, out, press) {
+    const B = world.cfg.buildings, want = B[plan.menu - 1];
+    const parentName = treeParent(want.name);
+    const parents = parentName ? world.structures.filter((s) => !s.dead && s.planet === P && s.team === this.team && s.def.name === parentName) : [];
+    let angle, key, cost, onParent = null;
+    if (parentName && parents.length) {
+      onParent = parents.reduce((x, y) => (pdist(me.x, me.y, y.x, y.y) < pdist(me.x, me.y, x.x, x.y) ? y : x));
+      angle = pdir(P.x, P.y, onParent.x, onParent.y);
+      key = BUILD_TREE[parentName].indexOf(want.name) === 0 ? 'shoot' : 'jump';
+      cost = want.cost;
+    } else {
+      const rootName = parentName || want.name;
+      angle = P.angle + plan.slot * P.buildingArc;
+      key = BUILD_TREE.root.indexOf(rootName) === 0 ? 'shoot' : 'jump';
+      cost = world.costOf(this.team, B.find((b) => b.name === rootName) || want);
+    }
+    const d = angleDiff(pdir(P.x, P.y, me.x, me.y), angle);
+    const waitSecs = me.res >= cost ? 0 : (cost - me.res) / Math.max(0.1, me.resRate);
+    const o = me.treeOpt;
+    const there = o && (onParent ? o.target === onParent : !o.target);
+    if (waitSecs > 1.5) { this.waitFrames++; this.idleRun(world, me, out); }
+    else if (Math.abs(d) > P.buildingArc * 0.3 || !there) { if (d > 0) out.left = true; else out.right = true; }
+    else if (me.res >= cost) {
+      if (!press(key)) return;
+      this.plan = { kind: 'wait' };
+      this.waitFrames = 0;
+      this.timer = Math.min(this.timer, 4);
+      this.buildDelay = this.level === 'easy' ? 120 + Math.floor(this.rng.random(240)) : this.level === 'medium' ? 30 : 0;
+    } else this.idleRun(world, me, out);
   }
 
   /** nothing to do on a planet: run back and forth (never stand still) */

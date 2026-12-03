@@ -114,6 +114,7 @@ export const GAME = {
   buildWheelRadius: 128, // build wheel: radius of the ring of buildings around your pilot (px)
   powerWheelRadius: 215, // build wheel: radius of the power + energy gauge around it (px)
   buildWheelPointer: 2, // the build wheel's pointer sits at this hour on a clock (3 = right, 12 = top)
+  buildMode: 'classic', // 'classic' = choose from the six (menu / wheel) | 'tree' = two buttons, upgrade buildings (set by the mode switch on the parameters page)
   buildHoldWheel: true, // hold build to turn the wheel, release to build what's selected (off = pressing builds at once)
   buildHoldStepSeconds: 0.45, // while build is held: seconds for the pointer to reach the next building
   energyBarTop: 200, // online HUD: energy at the top of the building menu (one scale for all energy bars)
@@ -325,6 +326,39 @@ export function aiStylesFor(cfg, players) {
  * Unknown keys and values of the wrong type are ignored, numbers must be finite.
  * @returns {Config}
  */
+/**
+ * Build-tree mode: on an empty spot the two build buttons make the two roots; standing on your own building they
+ * upgrade it to one of its two children. Names are building names.
+ */
+export const BUILD_TREE = {
+  root: ['generator', 'eye_factory'],
+  generator: ['turret', 'octo_factory'],
+  eye_factory: ['dog_factory', 'bird_factory'],
+};
+/** the building a building is upgraded from (null for the roots) */
+export const treeParent = (name) => Object.keys(BUILD_TREE).find((k) => k !== 'root' && BUILD_TREE[k].includes(name)) || null;
+
+/**
+ * Build-tree mode has its own set of parameters: a copy of the classic defaults with these changes, then the
+ * player's tree-mode overrides (saved separately, under overrides.tree). Upgrade costs are the classic cost minus
+ * the building it's upgraded from; the first power generator is cheaper (they get dearer with every one).
+ */
+export const TREE_DEFAULTS = {
+  game: { buildMode: 'tree' },
+  buildings: {
+    generator: { cost: 10 },
+    eye_factory: { cost: 10 },
+    dog_factory: { cost: 30 }, // 40 − eye factory
+    bird_factory: { cost: 50 }, // 60 − eye factory
+    turret: { cost: 40 }, // 60 − generator
+    octo_factory: { cost: 100 }, // 120 − generator
+  },
+};
+
+/**
+ * @param {any} overrides classic overrides; with overrides.buildMode = 'tree' the tree-mode set (overrides.tree) is
+ *   used instead, on top of TREE_DEFAULTS
+ */
 export function makeConfig(overrides = {}) {
   const cfg = JSON.parse(JSON.stringify({ game: GAME, buildings: BUILDINGS, ships: SHIPS, bullets: BULLETS,
     aiSets: Object.fromEntries(Object.entries(AI_TUNING_SETS).map(([k, v]) => [k, v.styles])) }));
@@ -338,17 +372,22 @@ export function makeConfig(overrides = {}) {
       else if (typeof cur === 'string' && typeof v === 'string' && v.length < 40) target[k] = v;
     }
   };
-  apply(cfg.game, overrides.game);
-  for (const b of cfg.buildings) apply(b, overrides.buildings?.[b.name]);
-  for (const [n, d] of Object.entries(cfg.ships)) apply(d, overrides.ships?.[n]);
-  for (const [n, d] of Object.entries(cfg.bullets)) apply(d, overrides.bullets?.[n]);
-  // per tuning set: overrides.aiSet1 / aiSet2 (older saved overrides used "aiStyles" = set 1)
-  for (const [id, styles] of Object.entries(cfg.aiSets)) {
-    for (const [n, d] of Object.entries(styles)) {
-      apply(d, overrides['aiSet' + id]?.[n]);
-      if (id === '1') apply(d, overrides.aiStyles?.[n]);
+  const applyAll = (o) => {
+    if (!o || typeof o !== 'object') return;
+    apply(cfg.game, o.game);
+    for (const b of cfg.buildings) apply(b, o.buildings?.[b.name]);
+    for (const [n, d] of Object.entries(cfg.ships)) apply(d, o.ships?.[n]);
+    for (const [n, d] of Object.entries(cfg.bullets)) apply(d, o.bullets?.[n]);
+    // per tuning set: o.aiSet1 / aiSet2 (older saved overrides used "aiStyles" = set 1)
+    for (const [id, styles] of Object.entries(cfg.aiSets)) {
+      for (const [n, d] of Object.entries(styles)) {
+        apply(d, o['aiSet' + id]?.[n]);
+        if (id === '1') apply(d, o.aiStyles?.[n]);
+      }
     }
-  }
+  };
+  if (overrides.buildMode === 'tree') { applyAll(TREE_DEFAULTS); applyAll(overrides.tree); cfg.game.buildMode = 'tree'; }
+  else { applyAll(overrides); cfg.game.buildMode = 'classic'; }
   return cfg;
 }
 

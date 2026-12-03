@@ -45,6 +45,23 @@ export function drawSprite(ctx, name, frame, x, y, xs = 1, ys = 1, angle = 0, al
   ctx.restore();
 }
 
+/** A pale flat silhouette of a sprite (cached as "name#sil"), for "something can be built here". */
+export function silhouetteSheet(name) {
+  const key = `${name}#sil`;
+  if (SPRITES[key]) return key;
+  const base = SPRITES[name];
+  if (!base) return name;
+  const c = document.createElement('canvas');
+  c.width = base.img.width; c.height = base.img.height;
+  const g = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
+  g.drawImage(base.img, 0, 0);
+  g.globalCompositeOperation = 'source-in';
+  g.fillStyle = 'rgb(200,212,255)';
+  g.fillRect(0, 0, c.width, c.height);
+  SPRITES[key] = { ...base, img: /** @type {any} */ (c) };
+  return key;
+}
+
 // ---------- team colours 3..8: recolour the blue artwork ----------
 /** Hue (degrees) per team for tinting the blue sprites. Teams 1/2 use the original blue/red art. */
 export const TEAM_HUES = { 3: 52, 4: 120, 5: 28, 6: 275, 7: 320, 8: 0 };

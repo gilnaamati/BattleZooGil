@@ -37,11 +37,16 @@
     .row .help { color: var(--dim); font-size: 13px; }
     .row .def { color: #556; font-size: 12px; }
     @media (max-width: 700px) { .row { grid-template-columns: 1fr 110px 24px; } .row .help { grid-column: 1 / -1; } }
+    .modesel { font-size: 14px; color: #ccd; display: flex; gap: 8px; align-items: center; }
+    .modesel select { font: bold 14px "Courier New", monospace; background: #1d2c6b; color: #fff; border: 1px solid #4a64c8; border-radius: 6px; padding: 5px; }
+    .modenote { background: #1a1640; border: 1px solid #4a3c8a; border-radius: 8px; padding: 8px 12px; margin: 8px 0; font-size: 14px; color: #ddd; }
   </style>
 </head>
 <body>
   <header>
     <h1>PARAMETERS</h1>
+    <label class="modesel">build mode
+      <select id="buildMode"><option value="classic">Classic (choose from six)</option><option value="tree">Build tree (two buttons, upgrades)</option></select></label>
     <span class="count" id="count"></span>
     <span style="flex:1"></span>
     <a class="btn" href="index.html">← back to the game</a>
@@ -51,6 +56,7 @@
     <button class="danger" id="resetAll">reset all</button>
   </header>
   <main>
+    <div class="modenote" id="modeNote"></div>
     <p class="intro">Changes are saved in this browser straight away. Couch games use them; when you host an online
       match they are sent to the server for that match (the lobby shows "custom parameters"). Times are in frames
       (60 per second), distances in pixels. Changed values are yellow — ↺ puts one back to its default.</p>

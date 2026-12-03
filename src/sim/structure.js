@@ -22,6 +22,7 @@ export class Structure {
     this.active = true;
     this.prodFactor = 1;
     this.clock = 0; // own production clock 0..1 (factories: next ship, towers: next shot), starts when built
+    this.paid = 0; // energy paid for it, including the buildings it was upgraded from (build-tree mode: sell for half)
     this.radius = STRUCTURE_RADIUS;
     this.dead = false;
     // factory

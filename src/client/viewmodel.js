@@ -1,7 +1,7 @@
 // @ts-check
 // The renderer draws a "view model": plain objects with only what's needed on screen.
 // Local (couch) games build it straight from the World; online games build it from snapshots.
-import { countsFor } from '../net/protocol.js';
+import { countsFor, treeRow } from '../net/protocol.js';
 import { COUCH_MENU_ORDER } from '../sim/data.js';
 
 /**
@@ -10,7 +10,7 @@ import { COUCH_MENU_ORDER } from '../sim/data.js';
  *   state:string,onShip:boolean,res:number,resMax:number,resRate:number,resSupply:number,resUsage:number,
  *   prodState:number,planets:number,selected:number,ghost:{x:number,y:number,angle:number}|null,
  *   ship?:{name:string,hp:number}|null, counts?:{n:number,ships:number}[], jetpack?:number, costs?:number[],
- *   callShip?:number, jetAim?:number, hold?:number|null, holdKind?:string}} VPilot
+ *   callShip?:number, jetAim?:number, hold?:number|null, holdKind?:string, tree?:number[]|null}} VPilot
  * @typedef {{id:number,def:any,team:number,x:number,y:number,angle:number,hp:number,pilotTeam:number,loaded:number,aura?:boolean,charge?:number}} VShip
  * @typedef {{id?:number,def:any,team:number,x:number,y:number,angle:number,hp:number,active:boolean,gunDir:number,clock:number,prodFactor:number}} VStructure
  * @typedef {{def:any,team:number,x:number,y:number,direction:number,wiggle:number}} VProjectile
@@ -35,7 +35,7 @@ export function fromWorld(w) {
       counts: countsFor(w, p.team),
       costs: w.cfg.buildings.map((b) => w.costOf(p.team, b)),
       jetpack: p.jetpack ? p.jetpackDir : -1,
-      callShip: p.callShip ? p.callShip.id : 0, jetAim: p.jetAim, hold: p.holding ? p.holdShown : null, holdKind: p.holding || '',
+      callShip: p.callShip ? p.callShip.id : 0, jetAim: p.jetAim, hold: p.holding ? p.holdShown : null, holdKind: p.holding || '', tree: treeRow(w, p) || null,
     })),
     ships: w.ships.map((s) => ({ id: s.id, def: s.def, team: s.team, x: s.x, y: s.y, angle: s.angle, hp: s.hp,
       pilotTeam: s.pilotRef ? s.pilotRef.team : 0, loaded: s.loaded, aura: !!s.inAura, charge: s.chargeShown })),

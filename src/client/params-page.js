@@ -1,7 +1,7 @@
 // @ts-check
 // The parameters page: every game parameter in foldable sections, saved as overrides in this browser.
-import { GAME, BUILDINGS, SHIPS, BULLETS, AI_TUNING_SETS, AI_STYLE_LABELS } from '../sim/data.js';
-import { loadOverrides, saveOverrides, countChanged } from './params.js';
+import { AI_TUNING_SETS, AI_STYLE_LABELS, makeConfig } from '../sim/data.js';
+import { loadOverrides, saveOverrides, countChanged, activeSet } from './params.js';
 import { VERSION } from './version.js';
 
 /** [title, [key, label, help][]] — sections of the general game parameters
@@ -162,13 +162,22 @@ const SKIP_TABLE_KEYS = new Set(['name', 'menu', 'sprite', 'label', 'sound', 'bu
 
 let ov = loadOverrides();
 const $ = (s) => /** @type {HTMLElement} */ (document.querySelector(s));
+// The two build modes keep separate parameter sets: classic at the top level, build-tree under ov.tree (its
+// defaults are the classic ones with a few changes, see TREE_DEFAULTS). The page edits the set of the chosen mode.
+const isTree = () => ov.buildMode === 'tree';
+/** defaults of the chosen mode */
+let D = makeConfig(isTree() ? { buildMode: 'tree' } : {});
+const AI_DEF = (id) => D.aiSets[id];
 
 function getOv(group, sub, key) {
-  return sub ? ov[group]?.[sub]?.[key] : ov[group]?.[key];
+  const o = activeSet(ov);
+  return sub ? o[group]?.[sub]?.[key] : o[group]?.[key];
 }
 function setOv(group, sub, key, value) {
-  if (sub) { ov[group] ||= {}; ov[group][sub] ||= {}; if (value === undefined) delete ov[group][sub][key]; else ov[group][sub][key] = value; }
-  else { ov[group] ||= {}; if (value === undefined) delete ov[group][key]; else ov[group][key] = value; }
+  if (isTree()) ov.tree ||= {};
+  const o = isTree() ? ov.tree : ov;
+  if (sub) { o[group] ||= {}; o[group][sub] ||= {}; if (value === undefined) delete o[group][sub][key]; else o[group][sub][key] = value; }
+  else { o[group] ||= {}; if (value === undefined) delete o[group][key]; else o[group][key] = value; }
   saveOverrides(ov);
   ov = loadOverrides();
   refreshCounts();
@@ -242,22 +251,34 @@ function table(title, group, entries, labelOf) {
 }
 
 function build() {
+  D = makeConfig(isTree() ? { buildMode: 'tree' } : {});
+  const G = D.game;
+  /** @type {any} */ ($('#buildMode')).value = isTree() ? 'tree' : 'classic';
+  $('#modeNote').innerHTML = isTree()
+    ? '<b>Build tree mode.</b> On a planet: <b>X</b> / <b>Z</b> (or your two buttons) build a power generator or an eye factory on a free spot; standing on your own building they upgrade it (eye factory → dog / bird, generator → tower / abomination). <b>↑</b> jumps, <b>↓</b> sells the building you stand on for half of everything it cost, <b>Space</b> shows the tree. These parameters are a separate set: they start as copies of the classic ones (upgrades cost less — the building they grow from is already paid — and the first generator costs 10).'
+    : '<b>Classic mode.</b> Choose from the six buildings with ↑ / ↓ (or the wheel) and build with the build button. Switch to <b>Build tree</b> above to try the two-button upgrade mode — it has its own copy of every parameter.';
   const root = $('#sections');
   root.innerHTML = '';
-  const listed = new Set();
+  const listed = new Set(['buildMode']); // set by the mode switch
   for (const [title, keys] of SECTIONS) {
-    root.append(section(title, keys.map(([k, label, help]) => { listed.add(k); return row('game', null, k, GAME[k], label, help); })));
+    root.append(section(title, keys.filter(([k]) => k !== 'buildMode').map(([k, label, help]) => { listed.add(k); return row('game', null, k, G[k], label, help); })));
   }
-  const other = Object.keys(GAME).filter((k) => !listed.has(k));
-  if (other.length) root.append(section('Other', other.map((k) => row('game', null, k, GAME[k], k, ''))));
-  root.append(table('Buildings', 'buildings', BUILDINGS.map((b) => [b.name, b]), (n, d) => d.label));
-  root.append(table('Ships', 'ships', Object.entries(SHIPS), (n) => n.replace('_', ' ')));
-  root.append(table('Weapons', 'bullets', Object.entries(BULLETS), (n) => n.replace('_', ' ')));
+  const other = Object.keys(G).filter((k) => !listed.has(k));
+  if (other.length) root.append(section('Other', other.map((k) => row('game', null, k, G[k], k, ''))));
+  root.append(table('Buildings', 'buildings', D.buildings.map((b) => [b.name, b]), (n, d) => d.label));
+  root.append(table('Ships', 'ships', Object.entries(D.ships), (n) => n.replace('_', ' ')));
+  root.append(table('Weapons', 'bullets', Object.entries(D.bullets), (n) => n.replace('_', ' ')));
   for (const [id, set] of Object.entries(AI_TUNING_SETS)) {
-    root.append(table(`AI styles — ${set.label}`, 'aiSet' + id, Object.entries(set.styles), (n) => AI_STYLE_LABELS[n] || n));
+    root.append(table(`AI styles — ${set.label}`, 'aiSet' + id, Object.entries(AI_DEF(id)), (n) => AI_STYLE_LABELS[n] || n));
   }
   refreshCounts();
 }
+$('#buildMode').addEventListener('change', () => {
+  ov.buildMode = /** @type {any} */ ($('#buildMode')).value;
+  saveOverrides(ov);
+  ov = loadOverrides();
+  build();
+});
 
 /** changed-value counters on every section header */
 function refreshCounts() {
@@ -274,8 +295,9 @@ document.addEventListener('click', (e) => { if (/** @type {HTMLElement} */ (e.ta
 
 $('#resetAll').onclick = () => {
   if (!countChanged(ov)) return;
-  if (!confirm('Put every parameter back to its default?')) return;
-  ov = {}; saveOverrides(ov); build();
+  if (!confirm(`Put every ${isTree() ? 'build-tree mode' : 'classic'} parameter back to its default?`)) return;
+  if (isTree()) ov.tree = {}; else ov = { buildMode: ov.buildMode, tree: ov.tree };
+  saveOverrides(ov); ov = loadOverrides(); build();
 };
 $('#expand').onclick = () => {
   const open = $('#expand').textContent === 'open all';
