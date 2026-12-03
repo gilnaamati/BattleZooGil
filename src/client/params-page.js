@@ -134,6 +134,8 @@ const SECTIONS = [
     ['auraResetLifeOnExit', 'Full life again when leaving', 'true: a ship leaving the aura gets its whole lifespan back; false: it ages on from where it was when it entered'],
   ]],
   ['Online HUD', [
+    ['buildHoldWheel', 'Hold build to choose', 'On: hold the build button and the wheel turns to the next building every few tenths of a second; release to build the one in the ring (jumping cancels). Off: pressing build builds at once'],
+    ['buildHoldStepSeconds', 'Hold-to-choose speed (s per building)', 'While build is held: how long the pointer takes to reach the next building'],
     ['buildWheelPointer', 'Build wheel pointer (clock hour)', 'Where the pointer of the round building display around your pilot sits: 3 = right, 2 = up-right, 12 = top'],
     ['energyBarTop', 'Energy at the top of the building menu', 'Scale of the energy bars on the right: a bar reaching the top of the menu = this much energy'],
   ]],

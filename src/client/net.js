@@ -218,7 +218,7 @@ export class NetClient {
         ship: shipRow ? { name: SHIP_TYPES[shipRow[1]], hp: shipRow[6] } : null,
         counts: q[0] === this.team ? (b.ck || []).map((c) => ({ n: c[0], ships: c[1] })) : undefined,
         costs: q[0] === this.team && b.co ? b.co : undefined,
-        jetpack: q[18] ?? -1, callShip: q[19] || 0, jetAim: q[20] ?? -1,
+        jetpack: q[18] ?? -1, callShip: q[19] || 0, jetAim: q[20] ?? -1, hold: q[21] != null && q[21] >= 0 ? q[21] / 100 : -1,
       };
     });
     const ships = [];

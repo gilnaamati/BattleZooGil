@@ -203,6 +203,52 @@ for (let i = 0; i < 300; i++) w.step([mk(), mk()]);
   ok(boarded >= runs * 0.8, `jump + hold Up: boarded the called ship ${boarded}/${runs} times (ships 300–800 px away)`);
 }
 
+// 9f. hold build to choose: the selection moves on every buildHoldStepSeconds, release builds it, jumping cancels;
+// a tap builds the current one; with the option off, pressing builds at once
+{
+  const setup = (on) => {
+    const ww = new World({ seed: 41, cfg: makeConfig({ game: { buildHoldWheel: on } }) });
+    for (let f = 0; f < 300; f++) ww.step([mk(), mk()]);
+    const pp = ww.pilots[0];
+    pp.res = 999; pp.resMax = 999; pp.selected = pp.menuOrder[0];
+    return { ww, pp };
+  };
+  const built = (ww, team) => ww.structures.filter((x) => x.team === team);
+  {
+    const { ww, pp } = setup(true);
+    const step = Math.round(ww.cfg.game.buildHoldStepSeconds * 60);
+    const start = pp.menuOrder.indexOf(pp.selected);
+    for (let f = 0; f < step * 2 + step / 2; f++) ww.step([mk({ shoot: true }), mk()]);
+    const midBuilt = built(ww, 1).length;
+    const want = pp.menuOrder[(start + 2) % pp.menuOrder.length];
+    ww.step([mk(), mk()]); // release
+    const b = built(ww, 1);
+    ok(midBuilt === 0 && pp.selected === want && b.length === 1 && b[0].def.menu === want,
+      `hold build ${(2.5 * step / 60).toFixed(1)} s: the wheel moved 2 buildings on, release built it (${b[0]?.def.name})`);
+    ww.step([mk({ shoot: true }), mk()]); ww.step([mk(), mk()]); // a tap
+    // (no room right here after building: walk away first)
+  }
+  {
+    const { ww, pp } = setup(true);
+    ww.step([mk({ shoot: true }), mk()]); ww.step([mk(), mk()]);
+    ok(built(ww, 1).length === 1 && built(ww, 1)[0].def.menu === pp.menuOrder[0], 'a quick tap builds the selected building on release');
+  }
+  {
+    const { ww } = setup(true);
+    for (let f = 0; f < 20; f++) ww.step([mk({ shoot: true }), mk()]);
+    ww.step([mk({ shoot: true, jump: true }), mk()]);
+    for (let f = 0; f < 5; f++) ww.step([mk({ shoot: true }), mk()]);
+    ww.step([mk(), mk()]);
+    for (let f = 0; f < 120; f++) ww.step([mk(), mk()]);
+    ok(built(ww, 1).length === 0, 'jumping while holding build cancels it');
+  }
+  {
+    const { ww } = setup(false);
+    ww.step([mk({ shoot: true }), mk()]);
+    ok(built(ww, 1).length === 1, 'with hold-to-choose off, pressing build builds at once');
+  }
+}
+
 // 9d. player aura: own ships near their pilot don't age and fire faster; leaving resets their life (or not)
 for (const reset of [true, false]) {
   const cfg = makeConfig({ game: { auraResetLifeOnExit: reset } });

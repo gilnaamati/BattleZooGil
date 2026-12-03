@@ -112,6 +112,8 @@ export const GAME = {
   auraResetLifeOnExit: true, // true: a ship leaving the aura gets its full lifespan back; false: it ages on from where it was
   // ---- HUD
   buildWheelPointer: 2, // the build wheel's pointer sits at this hour on a clock (3 = right, 12 = top)
+  buildHoldWheel: true, // hold build to turn the wheel, release to build what's selected (off = pressing builds at once)
+  buildHoldStepSeconds: 0.45, // while build is held: seconds for the pointer to reach the next building
   energyBarTop: 200, // online HUD: energy at the top of the building menu (one scale for all energy bars)
   // ---- economy
   resStart: 100,

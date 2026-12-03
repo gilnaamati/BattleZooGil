@@ -56,6 +56,9 @@ export class Pilot {
     /** @type {Ship|null} null = not on a ship (legacy: my_ship = self) */
     this.ship = null;
     this.selected = 1; // building menu 1..6
+    this.holding = false; // build held (hold-to-choose)
+    this.holdFrames = 0;
+    this.holdShown = -1; // pointer sweep 0..1 towards the next building while holding, -1 otherwise (for drawing)
     /** build menu order as shown on screen, top to bottom (menu numbers) */
     this.menuOrder = COUCH_MENU_ORDER;
     // economy
@@ -182,8 +185,28 @@ export class Pilot {
       const ord = this.menuOrder, n = ord.length, i = ord.indexOf(this.selected);
       if (this.pressed.down) this.selected = ord[(i + 1) % n];
       if (this.pressed.up) this.selected = ord[(i + n - 1) % n];
-      if (this.pressed.shoot && this.canBuild(world)) world.buildStructure(this, this.building);
+      if (!this.g.buildHoldWheel) {
+        if (this.pressed.shoot && this.canBuild(world)) world.buildStructure(this, this.building);
+      } else if (this.pressed.shoot) this.holding = true; // hold to choose, release to build
     }
+    // hold-to-choose: while build is held, every buildHoldStepSeconds the selection moves one building on (the
+    // wheel's pointer sweeps to the next one, then the wheel brings it into the ring); releasing builds the
+    // selected one. Jumping (or anything that takes you off the ground) cancels.
+    if (this.holding) {
+      const onGround = this.state === 'on_planet' && !this.ship;
+      const step = Math.max(1, Math.round(this.g.buildHoldStepSeconds * 60));
+      if (!onGround) { this.holding = false; this.holdFrames = 0; }
+      else if (c.shoot) {
+        if (++this.holdFrames % step === 0) {
+          const ord = this.menuOrder, i = ord.indexOf(this.selected);
+          this.selected = ord[(i + 1) % ord.length];
+        }
+      } else {
+        if (this.canBuild(world)) world.buildStructure(this, this.building);
+        this.holding = false; this.holdFrames = 0;
+      }
+    }
+    this.holdShown = this.holding ? (this.holdFrames % Math.max(1, Math.round(this.g.buildHoldStepSeconds * 60))) / Math.max(1, Math.round(this.g.buildHoldStepSeconds * 60)) : -1;
 
     // every jump is the same: the original push curve runs for jumpFrames frames, held or not
     if (this.jumpTimer > 0) {

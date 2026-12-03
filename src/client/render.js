@@ -212,8 +212,7 @@ function drawView(ctx, vm, focus, port) {
     if (!inView(s.x, s.y, 80)) continue;
     unit(ctx, s.def.sprite, s.team, s.x, s.y, 1, 1, s.angle, s.active ? 1 : 0.55);
     if (s.def.isGun) unit(ctx, 'spr_gun_mount', s.team, s.x + ldx(20, s.angle), s.y + ldy(20, s.angle), 1, 1, s.gunDir);
-    if (s.hp < s.def.hp * 0.9) healthbar(ctx, s.x, s.y, s.hp / s.def.hp);
-    if (s.def.buildUnit) factoryBar(ctx, s, now);
+    structureBars(ctx, s);
     if (s.def.name === 'generator' && s.def.supply > 0 && s.id != null) powerTick(s, now);
   }
   drawPowerTexts(ctx, now);
@@ -328,23 +327,35 @@ function drawView(ctx, vm, focus, port) {
 }
 
 /**
- * A factory's own production bar, just above it on the planet: green = full production, yellow = half speed,
- * red and blinking = stopped (no power).
+ * Bars across the foot of a building, just under it so they don't cover it: its own production bar (factories:
+ * green = full speed, yellow = half, red = stopped) and, only when damaged, a red health bar in 10 sections.
  */
-function factoryBar(ctx, s, now) {
-  const stopped = !s.active, half = s.prodFactor === 2;
+function structureBars(ctx, s) {
+  const prog = s.def.buildUnit ? Math.max(0, Math.min(1, s.clock ?? 0)) : -1;
+  const hurt = s.hp < s.def.hp * 0.999;
+  if (prog < 0 && !hurt) return;
   ctx.save();
-  ctx.translate(s.x + ldx(66, s.angle), s.y + ldy(66, s.angle)); // just beyond the top of the building
-  ctx.rotate(-(s.angle - 90) * Math.PI / 180);
-  const w = 42, h = 7;
-  ctx.fillStyle = 'rgba(0,0,0,0.65)';
-  ctx.fillRect(-w / 2 - 1, -h / 2 - 1, w + 2, h + 2);
-  ctx.fillStyle = stopped ? UI_RED : half ? '#ffd21e' : '#3cdc3c';
-  ctx.fillRect(-w / 2, -h / 2, w * Math.max(0, Math.min(1, s.clock ?? 0)), h);
-  if (stopped && Math.floor(now / 400) % 2 === 0) { // blinking "no power"
-    ctx.strokeStyle = UI_RED; ctx.lineWidth = 2;
-    ctx.strokeRect(-w / 2 - 2, -h / 2 - 2, w + 4, h + 4);
-    bolt(ctx, w / 2 + 6, -7, 12, UI_RED);
+  ctx.translate(s.x, s.y);
+  ctx.rotate(-(s.angle - 90) * Math.PI / 180); // building frame: -y = away from the planet
+  const w = 34;
+  if (prog >= 0) {
+    const col = !s.active ? UI_RED : s.prodFactor === 2 ? '#ffd21e' : '#3cdc3c';
+    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    ctx.fillRect(-w / 2 - 1, 1, w + 2, 6);
+    ctx.fillStyle = col;
+    ctx.fillRect(-w / 2, 2, w * prog, 4);
+  }
+  if (hurt) {
+    const y = prog >= 0 ? 8 : 1, n = 10, gap = 1, sw = (w - gap * (n - 1)) / n;
+    const frac = Math.max(0, s.hp / s.def.hp);
+    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    ctx.fillRect(-w / 2 - 1, y, w + 2, 6);
+    for (let i = 0; i < n; i++) {
+      const fill = Math.max(0, Math.min(1, frac * n - i)); // a section can be partly full
+      if (fill <= 0) break;
+      ctx.fillStyle = '#ff3b3b';
+      ctx.fillRect(-w / 2 + i * (sw + gap), y + 1, sw * fill, 4);
+    }
   }
   ctx.restore();
 }
@@ -354,7 +365,7 @@ const powerLast = new Map();
 /** @type {{x:number,y:number,a:number,t0:number,v:number}[]} */
 const powerTexts = [];
 function powerTick(s, now) {
-  const key = Math.floor((now + ((s.id * 397) % 1000)) / 1000);
+  const key = Math.floor((now + ((s.id * 397) % 2000)) / 2000); // every other second
   if (powerLast.get(s.id) === key) return;
   const first = !powerLast.has(s.id);
   powerLast.set(s.id, key);
@@ -369,8 +380,8 @@ function drawPowerTexts(ctx, now) {
     const x = f.x + ldx(d, f.a), y = f.y + ldy(d, f.a);
     ctx.save();
     ctx.globalAlpha = p < 0.15 ? p / 0.15 : 1 - (p - 0.15) / 0.85;
-    const tw = textW(ctx, `+${f.v}`, x - 10, y - 8, 15, UI_GREEN);
-    bolt(ctx, tw + 2, y - 7, 13, '#ffd21e');
+    const tw = textW(ctx, `+${f.v}`, x - 10, y - 8, 15, '#fff');
+    bolt(ctx, tw + 2, y - 7, 13, '#fff');
     ctx.restore();
   }
 }
@@ -419,8 +430,9 @@ function drawBuildWheel(ctx, vm, p) {
   const order = vm.menuOrder, n = order.length;
   const now = performance.now();
   let st = wheelState.get(p.team);
-  if (!st) { st = { sel: p.selected, at: -1e9, pos: order.indexOf(p.selected) }; wheelState.set(p.team, st); }
-  if (st.sel !== p.selected) { st.sel = p.selected; st.at = now; }
+  if (!st) { st = { sel: p.selected, at: -1e9, pos: order.indexOf(p.selected), arrow: 0 }; wheelState.set(p.team, st); }
+  const holding = (p.hold ?? -1) >= 0;
+  if (st.sel !== p.selected || holding) { st.sel = p.selected; st.at = now; }
   const age = now - st.at;
   if (age > WHEEL_SHOW_MS || p.state !== 'on_planet' || p.onShip) { st.pos = order.indexOf(p.selected); return; }
   // turn smoothly to the selected index (the short way round)
@@ -430,6 +442,10 @@ function drawBuildWheel(ctx, vm, p) {
   st.pos += diff * 0.25;
   const alpha = Math.min(1, (WHEEL_SHOW_MS - age) / WHEEL_FADE_MS);
   const step = 360 / n;
+  // hold-to-choose: the pointer sweeps clockwise towards the next building; when it gets there the selection moves
+  // and pointer and wheel turn back together (counter-clockwise), bringing that building into the ring
+  const sweep = holding ? p.hold * step : 0;
+  st.arrow = sweep >= st.arrow ? sweep : st.arrow + (sweep - st.arrow) * 0.25;
   // pointer direction: a clock hour (3 = right); screen angles grow clockwise
   const pa = (((vm.cfg.game.buildWheelPointer ?? 2) - 3) * 30 * Math.PI) / 180;
   ctx.save();
@@ -464,7 +480,8 @@ function drawBuildWheel(ctx, vm, p) {
   ctx.lineWidth = 4;
   ctx.beginPath(); ctx.arc(sx, sy, WHEEL_RING, 0, Math.PI * 2); ctx.stroke();
   // the pointer (fixed, at the chosen clock hour) and the selected building's name and price next to it
-  const ux = Math.cos(pa), uy = Math.sin(pa), vx = -uy, vy = ux;
+  const aa = pa + (st.arrow * Math.PI) / 180;
+  const ux = Math.cos(aa), uy = Math.sin(aa), vx = -uy, vy = ux;
   const tipR = WHEEL_R + WHEEL_RING + 5, baseR = tipR + 24; // a long, narrow arrow pointing at the ring
   const tx = p.x + ux * tipR, ty = p.y + uy * tipR;
   ctx.globalAlpha = alpha;
@@ -474,7 +491,7 @@ function drawBuildWheel(ctx, vm, p) {
   ctx.lineTo(p.x + ux * baseR + vx * 7, p.y + uy * baseR + vy * 7);
   ctx.lineTo(p.x + ux * baseR - vx * 7, p.y + uy * baseR - vy * 7);
   ctx.closePath(); ctx.fill();
-  const px = p.x + ux * (baseR + 6) - 6, labelY = p.y + uy * (baseR + 6);
+  const px = p.x + Math.cos(pa) * (baseR + 6) - 6, labelY = p.y + Math.sin(pa) * (baseR + 6);
   const sel = vm.cfg.buildings[p.selected - 1];
   const selCost = p.costs?.[p.selected - 1] ?? sel.cost;
   ctx.font = `bold 14px ${FONT}`;
@@ -482,6 +499,42 @@ function drawBuildWheel(ctx, vm, p) {
   ctx.fillStyle = p.res >= selCost ? '#fff' : '#ff6b6b';
   ctx.fillText(sel.label, px + 16, labelY - 9);
   ctx.fillText(`-${selCost}⚡${sel.supply ? `  ${sel.supply > 0 ? '+' : ''}${sel.supply}/s` : ''}`, px + 16, labelY + 9);
+  // power gauge around the pilot, inside the wheel: generator power (outer, green) and what the factories need at
+  // full speed (inner, red), with the full (white) and half (yellow) marks; what the selected building would add
+  // pulses, and the state it would leave you in is written under the pilot
+  {
+    const supply = Math.max(0, p.resSupply), demand = Math.max(0, -p.resUsage);
+    const sAfter = supply + Math.max(0, sel.supply), dAfter = demand + Math.max(0, -sel.supply);
+    const scale = Math.max(sAfter, dAfter, 6) * 1.1;
+    const A0 = (120 * Math.PI) / 180, SPAN = (300 * Math.PI) / 180; // round from 8 o'clock to 4 o'clock, gap at the bottom
+    const ang = (v) => A0 + (Math.min(v, scale) / scale) * SPAN;
+    const arc = (r, v0, v1, col, w) => {
+      if (v1 <= v0) return;
+      ctx.strokeStyle = col; ctx.lineWidth = w; ctx.beginPath(); ctx.arc(p.x, p.y, r, ang(v0), ang(v1)); ctx.stroke();
+    };
+    ctx.lineCap = 'butt';
+    ctx.globalAlpha = 0.35 * alpha;
+    arc(84, 0, scale, '#000', 16);
+    ctx.globalAlpha = 0.9 * alpha;
+    arc(88, 0, supply, UI_GREEN, 6);
+    arc(80, 0, demand, UI_RED, 6);
+    ctx.globalAlpha = (0.45 + 0.35 * Math.sin(now / 160)) * alpha;
+    arc(88, supply, sAfter, UI_GREEN, 6);
+    arc(80, demand, dAfter, UI_RED, 6);
+    const tick = (v, col) => {
+      const a = ang(v);
+      ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.beginPath();
+      ctx.moveTo(p.x + Math.cos(a) * 73, p.y + Math.sin(a) * 73); ctx.lineTo(p.x + Math.cos(a) * 96, p.y + Math.sin(a) * 96); ctx.stroke();
+    };
+    ctx.globalAlpha = alpha;
+    if (dAfter > 0) { tick(dAfter, '#fff'); tick(dAfter / 2, '#ffd21e'); }
+    const after = sAfter < dAfter / 2 ? 2 : sAfter < dAfter ? 1 : 0;
+    const [t, c] = after === 2 ? ['→ STOPS', UI_RED] : after === 1 ? ['→ HALF', '#ffd21e'] : ['full ✓', UI_GREEN];
+    ctx.font = `bold 13px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = c; ctx.fillText(t, p.x, p.y + 84);
+    ctx.font = `bold 11px ${FONT}`; ctx.fillStyle = '#ccc';
+    ctx.fillText(`⚡${sAfter} / ${dAfter}`, p.x, p.y + 100);
+  }
   // reserves under the wheel
   const ey = p.y + WHEEL_R + WHEEL_RING + 16;
   ctx.font = `bold 18px ${FONT}`;
@@ -752,7 +805,8 @@ function keyActions(vm, mine) {
   if (mine.state === 'on_planet') {
     const cur = B[mine.selected - 1];
     let x;
-    if (mine.ghost) x = `build ${short(cur)}`;
+    if (vm.cfg.game.buildHoldWheel && (mine.hold ?? -1) >= 0) x = `release: build ${short(cur)} · hold: next`;
+    else if (mine.ghost) x = vm.cfg.game.buildHoldWheel ? `build ${short(cur)} (hold: choose)` : `build ${short(cur)}`;
     else if (mine.res < (mine.costs?.[mine.selected - 1] ?? cur.cost)) x = `build — need ${mine.costs?.[mine.selected - 1] ?? cur.cost} energy`;
     else x = 'build — no room here, walk on';
     return { up: 'scroll building selection up', down: 'scroll building selection down', left: 'walk left', right: 'walk right', x, z: 'jump' };
