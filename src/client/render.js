@@ -433,7 +433,7 @@ function drawBuildWheel(ctx, vm, p) {
   const GR = vm.cfg.game.powerWheelRadius ?? 215; // power + energy gauge
   let st = wheelState.get(p.team);
   if (!st) { st = { sel: p.selected, at: -1e9, pos: order.indexOf(p.selected), arrow: 0 }; wheelState.set(p.team, st); }
-  const holding = (p.hold ?? -1) >= 0;
+  const holding = p.hold != null;
   if (st.sel !== p.selected || holding) { st.sel = p.selected; st.at = now; }
   const age = now - st.at;
   if (age > WHEEL_SHOW_MS || p.state !== 'on_planet' || p.onShip) { st.pos = order.indexOf(p.selected); return; }
@@ -446,8 +446,10 @@ function drawBuildWheel(ctx, vm, p) {
   const step = 360 / n;
   // hold-to-choose: the pointer sweeps clockwise towards the next building; when it gets there the selection moves
   // and pointer and wheel turn back together (counter-clockwise), bringing that building into the ring
+  // (signed: Up turns it counter-clockwise)
   const sweep = holding ? p.hold * step : 0;
-  st.arrow = sweep >= st.arrow ? sweep : st.arrow + (sweep - st.arrow) * 0.25;
+  const sameWay = sweep * st.arrow >= 0 && Math.abs(sweep) >= Math.abs(st.arrow);
+  st.arrow = sameWay ? sweep : st.arrow + (sweep - st.arrow) * 0.25;
   // pointer direction: a clock hour (3 = right); screen angles grow clockwise
   const pa = (((vm.cfg.game.buildWheelPointer ?? 2) - 3) * 30 * Math.PI) / 180;
   ctx.save();
@@ -812,11 +814,13 @@ function keyActions(vm, mine) {
   if (mine.state === 'on_planet') {
     const cur = B[mine.selected - 1];
     let x;
-    if (vm.cfg.game.buildHoldWheel && (mine.hold ?? -1) >= 0) x = `release: build ${short(cur)} · hold: next`;
+    if (mine.holdKind === 'build') x = `release: build ${short(cur)} · hold: next`;
     else if (mine.ghost) x = vm.cfg.game.buildHoldWheel ? `build ${short(cur)} (hold: choose)` : `build ${short(cur)}`;
     else if (mine.res < (mine.costs?.[mine.selected - 1] ?? cur.cost)) x = `build — need ${mine.costs?.[mine.selected - 1] ?? cur.cost} energy`;
     else x = 'build — no room here, walk on';
-    return { up: 'scroll building selection up', down: 'scroll building selection down', left: 'walk left', right: 'walk right', x, z: 'jump' };
+    const hw = vm.cfg.game.buildHoldWheel;
+    return { up: hw ? 'previous building (hold: keep turning)' : 'scroll building selection up',
+      down: hw ? 'next building (hold: keep turning)' : 'scroll building selection down', left: 'walk left', right: 'walk right', x, z: 'jump' };
   }
   const jet = mine.jetpack >= 0 ? 'jetpack firing (uses energy)' : mine.res > 0 ? 'press + hold: jetpack (uses energy)' : 'jetpack — no energy';
   // in the air (jumping or drifting): Up calls the nearest ship (you float), the jetpack then flies towards it

@@ -80,7 +80,7 @@ export function encodeSnapshot(w, team, events, view = null) {
       return [p.team, r1(p.x), r1(p.y), r0(p.imageAngle), p.facing, ANIMS.indexOf(p.anim), r1(p.animFrame),
         STATES.indexOf(p.state), p.ship ? p.ship.id : 0, r0(p.res), r0(p.resMax), r1(p.resRate), p.resSupply,
         p.resUsage, p.prodState, p.planets, p.selected, g ? [r0(g.x), r0(g.y), r0(g.angle)] : 0,
-        p.jetpack ? r0(p.jetpackDir) : -1, p.callShip ? p.callShip.id : 0, r0(p.jetAim), Math.round(p.holdShown * 100)];
+        p.jetpack ? r0(p.jetpackDir) : -1, p.callShip ? p.callShip.id : 0, r0(p.jetAim), Math.round(p.holdShown * 100), p.holding === 'build' ? 1 : p.holding === 'scroll' ? 2 : 0];
     }),
     sh: w.ships.filter((s) => near(s.x, s.y)).map((s) => [s.id, SHIP_TYPES.indexOf(s.def.name), s.team, r1(s.x), r1(s.y),
       r0(s.angle), r0(s.hp), s.pilotRef ? s.pilotRef.team : 0, s.loaded, s.inAura ? 1 : 0, s.charging ? Math.round(s.chargeShown * 100) : -1]),

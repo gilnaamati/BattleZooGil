@@ -76,8 +76,8 @@ for (let i = 0; i < 300; i++) w.step([mk(), mk()]);
   const cyc = BUILDINGS[1].buildTime;
   ok(spawns.length === 2 && Math.abs(spawns[0] - cyc) <= 2 && Math.abs(spawns[1] - (cyc + 60)) <= 2,
     `each eye factory spawns a full cycle (${cyc} frames) after it was built: ships at frames ${spawns.join(', ')} (built at 0 and 60)`);
-  p.selected = 6; w.step([mk({ down: true }), mk()]);
-  const wrapDown = p.selected; w.step([mk(), mk()]); w.step([mk({ up: true }), mk()]);
+  p.selected = 6; w.step([mk({ down: true }), mk()]); w.step([mk(), mk()]); // a tap moves on when released
+  const wrapDown = p.selected; w.step([mk({ up: true }), mk()]); w.step([mk(), mk()]);
   ok(wrapDown === 1 && p.selected === 6, `build menu wraps (down from 6 -> ${wrapDown}, up from 1 -> ${p.selected})`);
 }
 
@@ -238,6 +238,27 @@ for (let i = 0; i < 300; i++) w.step([mk(), mk()]);
     ww.step([mk(), mk()]);
     for (let f = 0; f < 120; f++) ww.step([mk(), mk()]);
     ok(built(ww, 1).length === 0, 'jumping while holding build cancels it');
+  }
+  {
+    // Down / Up: a tap moves one building on when released; held, it keeps turning (clockwise / counter-clockwise)
+    // and never builds
+    const { ww, pp } = setup(true);
+    const step = Math.round(ww.cfg.game.buildHoldStepSeconds * 60);
+    const ord = pp.menuOrder, at = () => ord.indexOf(pp.selected);
+    const s0 = at();
+    ww.step([mk({ down: true }), mk()]);
+    const onPress = at();
+    ww.step([mk(), mk()]);
+    const afterTap = at();
+    for (let f = 0; f < step * 2 + step / 2; f++) ww.step([mk({ down: true }), mk()]);
+    ww.step([mk(), mk()]);
+    const afterHold = at();
+    for (let f = 0; f < step + step / 2; f++) ww.step([mk({ up: true }), mk()]);
+    ww.step([mk(), mk()]);
+    const afterUp = at();
+    const n = ord.length;
+    ok(onPress === s0 && afterTap === (s0 + 1) % n && afterHold === (s0 + 3) % n && afterUp === (s0 + 2) % n && built(ww, 1).length === 0,
+      `Down tap: +1 on release; Down held 2.5 steps: +2 more; Up held 1.5 steps: −1; nothing built (${s0} → ${afterTap} → ${afterHold} → ${afterUp})`);
   }
   {
     const { ww } = setup(false);
