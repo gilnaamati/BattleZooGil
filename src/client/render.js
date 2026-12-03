@@ -417,7 +417,7 @@ function drawCharge(ctx, s, flip) {
 }
 
 // ---------- build wheel: shown around your pilot for a moment when you scroll the building selection ----------
-const WHEEL_SHOW_MS = 1700, WHEEL_FADE_MS = 400, WHEEL_R = 150, WHEEL_ICON = 0.8, WHEEL_RING = 42;
+const WHEEL_SHOW_MS = 1700, WHEEL_FADE_MS = 400, WHEEL_ICON = 0.8, WHEEL_RING = 42;
 /** per team: last selection, when it changed, and the wheel's current (animated) position */
 const wheelState = new Map();
 
@@ -429,6 +429,8 @@ const wheelState = new Map();
 function drawBuildWheel(ctx, vm, p) {
   const order = vm.menuOrder, n = order.length;
   const now = performance.now();
+  const WHEEL_R = vm.cfg.game.buildWheelRadius ?? 128; // buildings
+  const GR = vm.cfg.game.powerWheelRadius ?? 215; // power + energy gauge
   let st = wheelState.get(p.team);
   if (!st) { st = { sel: p.selected, at: -1e9, pos: order.indexOf(p.selected), arrow: 0 }; wheelState.set(p.team, st); }
   const holding = (p.hold ?? -1) >= 0;
@@ -491,7 +493,8 @@ function drawBuildWheel(ctx, vm, p) {
   ctx.lineTo(p.x + ux * baseR + vx * 7, p.y + uy * baseR + vy * 7);
   ctx.lineTo(p.x + ux * baseR - vx * 7, p.y + uy * baseR - vy * 7);
   ctx.closePath(); ctx.fill();
-  const px = p.x + Math.cos(pa) * (baseR + 6) - 6, labelY = p.y + Math.sin(pa) * (baseR + 6);
+  const labelR = Math.max(baseR, GR + 16) + 6; // outside the gauge
+  const px = p.x + Math.cos(pa) * labelR - 6, labelY = p.y + Math.sin(pa) * labelR;
   const sel = vm.cfg.buildings[p.selected - 1];
   const selCost = p.costs?.[p.selected - 1] ?? sel.cost;
   ctx.font = `bold 14px ${FONT}`;
@@ -499,53 +502,57 @@ function drawBuildWheel(ctx, vm, p) {
   ctx.fillStyle = p.res >= selCost ? '#fff' : '#ff6b6b';
   ctx.fillText(sel.label, px + 16, labelY - 9);
   ctx.fillText(`-${selCost}⚡${sel.supply ? `  ${sel.supply > 0 ? '+' : ''}${sel.supply}/s` : ''}`, px + 16, labelY + 9);
-  // power gauge around the pilot, inside the wheel: generator power (outer, green) and what the factories need at
-  // full speed (inner, red), with the full (white) and half (yellow) marks; what the selected building would add
-  // pulses, and the state it would leave you in is written under the pilot
+  // power + energy gauge around the wheel (radius powerWheelRadius): generator power (green) and what the factories
+  // need at full speed (red), with full (white) and half (yellow) marks — what the selected building would add
+  // pulses; outside them a thin yellow arc for the energy reserves (of the max). In the gap at the bottom: reserves /
+  // max and the production state building the selected one would leave you in.
   {
     const supply = Math.max(0, p.resSupply), demand = Math.max(0, -p.resUsage);
     const sAfter = supply + Math.max(0, sel.supply), dAfter = demand + Math.max(0, -sel.supply);
     const scale = Math.max(sAfter, dAfter, 6) * 1.1;
     const A0 = (120 * Math.PI) / 180, SPAN = (300 * Math.PI) / 180; // round from 8 o'clock to 4 o'clock, gap at the bottom
-    const ang = (v) => A0 + (Math.min(v, scale) / scale) * SPAN;
-    const arc = (r, v0, v1, col, w) => {
-      if (v1 <= v0) return;
-      ctx.strokeStyle = col; ctx.lineWidth = w; ctx.beginPath(); ctx.arc(p.x, p.y, r, ang(v0), ang(v1)); ctx.stroke();
+    const ang = (v, sc = scale) => A0 + (Math.max(0, Math.min(v, sc)) / sc) * SPAN;
+    const arc = (r, a0, a1, col, w) => {
+      if (a1 <= a0) return;
+      ctx.strokeStyle = col; ctx.lineWidth = w; ctx.beginPath(); ctx.arc(p.x, p.y, r, a0, a1); ctx.stroke();
     };
     ctx.lineCap = 'butt';
     ctx.globalAlpha = 0.35 * alpha;
-    arc(84, 0, scale, '#000', 16);
+    arc(GR + 2, A0, A0 + SPAN, '#000', 24);
     ctx.globalAlpha = 0.9 * alpha;
-    arc(88, 0, supply, UI_GREEN, 6);
-    arc(80, 0, demand, UI_RED, 6);
+    arc(GR + 4, A0, ang(supply), UI_GREEN, 6);
+    arc(GR - 4, A0, ang(demand), UI_RED, 6);
     ctx.globalAlpha = (0.45 + 0.35 * Math.sin(now / 160)) * alpha;
-    arc(88, supply, sAfter, UI_GREEN, 6);
-    arc(80, demand, dAfter, UI_RED, 6);
+    arc(GR + 4, ang(supply), ang(sAfter), UI_GREEN, 6);
+    arc(GR - 4, ang(demand), ang(dAfter), UI_RED, 6);
+    // energy reserves: thin yellow arc on the outside (empty part dark), against the current max
+    const rmax = Math.max(1, p.resMax);
+    ctx.globalAlpha = 0.9 * alpha;
+    arc(GR + 11, A0, ang(p.res, rmax), '#ffd21e', 3);
     const tick = (v, col) => {
       const a = ang(v);
       ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.beginPath();
-      ctx.moveTo(p.x + Math.cos(a) * 73, p.y + Math.sin(a) * 73); ctx.lineTo(p.x + Math.cos(a) * 96, p.y + Math.sin(a) * 96); ctx.stroke();
+      ctx.moveTo(p.x + Math.cos(a) * (GR - 11), p.y + Math.sin(a) * (GR - 11)); ctx.lineTo(p.x + Math.cos(a) * (GR + 9), p.y + Math.sin(a) * (GR + 9)); ctx.stroke();
     };
     ctx.globalAlpha = alpha;
     if (dAfter > 0) { tick(dAfter, '#fff'); tick(dAfter / 2, '#ffd21e'); }
+    // the gap at the bottom: reserves / max, then the state after building the selected one
+    const gy = p.y + GR * Math.cos(Math.PI / 6) - 2;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgba(6,4,26,0.6)';
+    ctx.fillRect(p.x - 74, gy - 14, 148, 46);
+    ctx.font = `bold 18px ${FONT}`;
+    ctx.fillStyle = '#ffd21e';
+    ctx.fillText(`⚡ ${Math.floor(p.res)}`, p.x - 14, gy);
+    ctx.font = `bold 13px ${FONT}`;
+    ctx.fillStyle = '#99a';
+    ctx.fillText(`/ ${Math.round(p.resMax)}`, p.x + 44, gy + 1);
     const after = sAfter < dAfter / 2 ? 2 : sAfter < dAfter ? 1 : 0;
     const [t, c] = after === 2 ? ['→ STOPS', UI_RED] : after === 1 ? ['→ HALF', '#ffd21e'] : ['full ✓', UI_GREEN];
-    ctx.font = `bold 13px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillStyle = c; ctx.fillText(t, p.x, p.y + 84);
-    ctx.font = `bold 11px ${FONT}`; ctx.fillStyle = '#ccc';
-    ctx.fillText(`⚡${sAfter} / ${dAfter}`, p.x, p.y + 100);
+    ctx.font = `bold 12px ${FONT}`;
+    ctx.fillStyle = c;
+    ctx.fillText(`${t}  ⚡${sAfter}/${dAfter}`, p.x, gy + 21);
   }
-  // reserves under the wheel
-  const ey = p.y + WHEEL_R + WHEEL_RING + 16;
-  ctx.font = `bold 18px ${FONT}`;
-  ctx.textAlign = 'center';
-  ctx.fillStyle = 'rgba(6,4,26,0.6)';
-  ctx.fillRect(p.x - 78, ey - 14, 156, 28);
-  ctx.fillStyle = '#ffd21e';
-  ctx.fillText(`⚡ ${Math.floor(p.res)}`, p.x - 12, ey);
-  ctx.font = `bold 13px ${FONT}`;
-  ctx.fillStyle = '#99a';
-  ctx.fillText(`/ ${Math.round(p.resMax)}`, p.x + 46, ey + 1);
   ctx.restore();
 }
 

@@ -111,6 +111,8 @@ export const GAME = {
   auraStopsAgeing: true, // ships inside the aura don't age
   auraResetLifeOnExit: true, // true: a ship leaving the aura gets its full lifespan back; false: it ages on from where it was
   // ---- HUD
+  buildWheelRadius: 128, // build wheel: radius of the ring of buildings around your pilot (px)
+  powerWheelRadius: 215, // build wheel: radius of the power + energy gauge around it (px)
   buildWheelPointer: 2, // the build wheel's pointer sits at this hour on a clock (3 = right, 12 = top)
   buildHoldWheel: true, // hold build to turn the wheel, release to build what's selected (off = pressing builds at once)
   buildHoldStepSeconds: 0.45, // while build is held: seconds for the pointer to reach the next building
