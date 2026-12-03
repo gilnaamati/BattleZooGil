@@ -20,3 +20,4 @@ Play: https://gilnaamati.github.io/BattleZooGil/ · Code: https://github.com/gil
 - These docs live in the **claude.ai "Battlezoo" project** — open the project on any device.
 - Code lives in **github.com/gilnaamati/BattleZooGil** (these docs are mirrored in its `docs/` folder).
 - Play on any device via GitHub Pages (auto-published from `main`); the original GameMaker project is in `legacy/`.
+- [10-design-ideas.md](10-design-ideas.md) — brainstorm (3 Dec 2026): other ways to build and upgrade trees, a tutorial, play modes, big-game ideas, harvesters, brainwash / invisible / web / suicide / pheromone / mine ideas, and the team battles that were implemented.
