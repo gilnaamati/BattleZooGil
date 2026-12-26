@@ -138,7 +138,16 @@ class Room {
       players: this.members.map((m) => ({ id: m.id, name: m.name, team: m.team, on: !!m.conn || !!m.bot, ai: m.bot || undefined, st: m.ai?.label, side: m.side || 1 })),
       custom: Object.keys(this.params || {}).length > 0,
       mode: this.mode,
+      setup: this.setupLabel(),
     };
+  }
+
+  /** "One button · generator spots" — the build method and generator mode of the current / last match */
+  setupLabel() {
+    const g = this.world?.cfg.game;
+    if (!g) return '';
+    const b = { classic: 'Classic menu', carousel: 'One button', tree: 'Build tree' }[g.buildMode] || g.buildMode;
+    return g.buildMode === 'tree' ? b : `${b} · ${g.genMode === 'spots' ? 'Generator spots' : 'Generators anywhere'}`;
   }
 
   broadcast(msg) {
@@ -388,6 +397,17 @@ attachWebSocket(http, '/ws', (conn) => {
         room.broadcast({ t: 'cfg', cfg: room.world.cfg });
         room.broadcast(room.info());
         log(`room ${room.code}: parameters changed mid-game`);
+        break;
+      }
+      case 'build': {
+        // the host switches between the classic menu and the one-button build during a match
+        if (!room || room.hostId !== c.id || room.state !== 'playing' || !room.world) break;
+        const g = room.world.cfg.game;
+        if (g.buildMode === 'tree' || (msg.method !== 'classic' && msg.method !== 'carousel')) break;
+        g.buildMode = msg.method;
+        room.broadcast({ t: 'cfg', cfg: room.world.cfg });
+        room.broadcast(room.info());
+        log(`room ${room.code}: build method switched to ${msg.method}`);
         break;
       }
       case 'restart': {

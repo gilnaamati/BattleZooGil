@@ -357,6 +357,85 @@ for (let i = 0; i < 300; i++) w.step([mk(), mk()]);
   ok(p.state !== 'on_planet' && !p.callShip, `Up jumps (state ${p.state}) and keeping it held doesn't call a ship`);
 }
 
+// 9i. generator spots + one-button build: generator spots in a row, equal per territory; a planet works for you
+// only with your generator on it; the build button cycles what a spot becomes, paid in full when you step off
+{
+  const eq = new World({ seed: 7, players: 4, mapStyle: 'circular', cfg: makeConfig({ genMode: 'spots' }) });
+  const per = {};
+  for (const pl of eq.planets) if (pl.territory) per[pl.territory] = (per[pl.territory] || 0) + pl.genCount;
+  const giants = eq.planets.filter((pl) => pl.giant);
+  ok(new Set(Object.values(per)).size === 1 && eq.planets.every((pl) => pl.genCount >= 1 && pl.genCount <= (pl.giant ? 10 : 7) && pl.genCount < pl.slots),
+    `generator spots: every territory has ${Object.values(per).join(' / ')}, 1–7 per planet (giants: ${giants.map((g) => g.genCount + ' of ' + g.slots).join(', ')})`);
+
+  const cfg = makeConfig({ genMode: 'spots', buildMode: 'carousel' });
+  const ww = new World({ seed: 61, cfg });
+  const p = ww.pilots[0];
+  for (let f = 0; f < 400 && p.state !== 'on_planet'; f++) ww.step([mk(), mk()]);
+  ww.structures = ww.structures.filter((s) => s.team !== 1);
+  const pl = p.pusher;
+  const give = (n) => { p.res = n; p.resMax = Math.max(p.resMax, n); };
+  give(300);
+  const tap = (o) => { ww.step([mk(o), mk()]); ww.step([mk(), mk()]); };
+  const walkTo = (pred) => { for (let f = 0; f < 900; f++) { if (p.carousel && pred(p.carousel)) return true; ww.step([mk({ right: true }), mk()]); } return false; };
+  const mine = () => ww.structures.filter((s) => s.team === 1 && !s.dead);
+  walkTo((c) => !c.gen && !c.target);
+  const k0 = p.carousel.k;
+  tap({ shoot: true });
+  const first = p.pend && p.pend.def.name;
+  tap({ shoot: true });
+  const second = p.pend && p.pend.def.name;
+  ok(first === 'eye_factory' && second === 'dog_factory' && mine().length === 0, `one press: ${first}, again: ${second}, nothing built or paid while I stand there`);
+  const r0 = p.res;
+  walkTo((c) => c.k !== k0);
+  const dog = mine()[0];
+  ok(dog && dog.def.name === 'dog_factory' && Math.abs(r0 - p.res - cfg.buildings.find((b) => b.name === 'dog_factory').cost) < 2 && p.carSel === 'dog_factory',
+    `stepping off builds it and pays (${Math.round(r0 - p.res)}); the next empty spot gets a ${p.carSel}`);
+  ww.step([mk(), mk()]);
+  ok(!dog.powered && pl.team === 0, 'without a generator on the planet it is switched off and the planet is not mine');
+  walkTo((c) => c.gen && !c.target);
+  tap({ shoot: true });
+  ok(p.pend && p.pend.def.name === 'generator', 'a generator spot only takes a generator');
+  walkTo((c) => !c.gen);
+  ww.step([mk(), mk()]);
+  ok(dog.powered && pl.team === 1, 'with my generator there the dog factory works and the planet is mine');
+  // change the dog factory: no refund, the full price of the new one, damage kept; unaffordable → undone
+  walkTo((c) => c.target === dog);
+  dog.hp = 500;
+  give(cfg.buildings.find((b) => b.name === 'turret').cost + 5);
+  tap({ shoot: true }); // dog → turret
+  const pendName = p.pend && p.pend.def.name;
+  const r1 = p.res;
+  walkTo((c) => c.target !== dog && c.k !== dog.planet.slotAt(dog.angle));
+  const tur = mine().find((s) => s.def.name === 'turret');
+  ok(pendName === 'turret' && tur && tur.hp === 500 && Math.round(r1 - p.res) === tur.def.cost,
+    `changing it pays the whole new price (${Math.round(r1 - p.res)}), keeps the damage (${tur && tur.hp} hp)`);
+  walkTo((c) => c.target === tur);
+  give(5);
+  tap({ shoot: true });
+  ok(!p.pend || p.pend.def === tur.def, `can't afford anything else: the press changes nothing (${p.pend ? p.pend.def.name : 'no change'})`);
+  give(200);
+  tap({ shoot: true });
+  const want = p.pend && p.pend.def.name;
+  give(0);
+  walkTo((c) => c.target !== tur);
+  ok(want && mine().some((s) => s === tur && !s.dead) && !mine().some((s) => s.def.name === want && s !== tur),
+    `no energy left when stepping off: the change to ${want} is undone`);
+  // hold Down 2 s on my building: it comes down
+  walkTo((c) => c.target === tur);
+  let f = 0;
+  while (!tur.dead && f < 400) { ww.step([mk({ down: true }), mk()]); f++; }
+  ww.step([mk(), mk()]);
+  ok(tur.dead && Math.abs(f / 60 - (cfg.game.demolishSeconds + cfg.game.carouselTapSeconds)) < 0.1, `holding Down took my tower down after ${(f / 60).toFixed(2)} s`);
+  // wreck an enemy generator (2000 hp): 10 s
+  let freeGen = -1;
+  for (let j = 0; j < pl.slots; j++) if (pl.isGenSlot(j) && !ww.structureAtSlot(pl, j)) freeGen = j;
+  const gen2 = ww.placeAt(2, cfg.buildings.find((b) => b.name === 'generator'), pl, freeGen);
+  walkTo((c) => c.k === pl.slotAt(gen2.angle));
+  f = 0;
+  while (!gen2.dead && f < 900) { ww.step([mk({ down: true }), mk()]); f++; }
+  ok(gen2.dead && Math.abs(f / 60 - 10) < 0.2, `holding Down at an enemy generator wrecked it in ${(f / 60).toFixed(1)} s`);
+}
+
 // 9d. player aura: own ships near their pilot don't age and fire faster; leaving resets their life (or not)
 for (const reset of [true, false]) {
   const cfg = makeConfig({ game: { auraResetLifeOnExit: reset } });

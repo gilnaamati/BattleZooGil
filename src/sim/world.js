@@ -3,7 +3,7 @@
 // Event order mirrors GameMaker: begin step -> alarms -> step -> motion -> end step.
 import { makeConfig } from './data.js';
 import { Rng, pdist, ldx, ldy } from './gm.js';
-import { createMap, expandMap, roundedRectSdf } from './planets.js';
+import { createMap, expandMap, roundedRectSdf, assignGenSpots } from './planets.js';
 import { growNebulae, placeNebulaCircles } from './nebula.js';
 import { Pilot, EMPTY_INPUT } from './pilot.js';
 import { Ship } from './ship.js';
@@ -47,6 +47,10 @@ export class World {
     const map = createMap(this.rng, () => this._id++, players, this.cfg, /** @type {any} */ (opts.mapStyle || g.couchMapStyle));
     this.map = map;
     this.planets = map.planets;
+    // generator spots: a separate random stream, so the rest of the map (and every other test seed) stays the same
+    this.genRng = new Rng((this.seed ^ 0x5bd1e995) >>> 0);
+    /** generator spots per starting territory (genMode 'spots'), kept for players joining later */
+    this.genTarget = g.genMode === 'spots' ? assignGenSpots(this.planets, this.genRng, g) : 0;
     this.mapVersion = 1; // bumps whenever planets are added (players joining mid-game)
     /** @type {Pilot[]} */
     this.pilots = [];
@@ -222,6 +226,7 @@ export class World {
     const { spawn, dx, dy } = expandMap(this.rng, () => this._id++, this.cfg, this.map);
     if (dx || dy) this.shiftAll(dx, dy);
     this.startOrbits(this.planets.filter((p) => !before.has(p)));
+    if (this.cfg.game.genMode === 'spots') assignGenSpots(this.planets.filter((p) => !before.has(p)), this.genRng, this.cfg.game, this.genTarget || null);
     this.players = Math.max(this.players, team);
     this.mapVersion++;
     this.emit({ type: 'message', team: 0, text: 'A NEW PLAYER JOINED — THE MAP GREW', color: 'yellow' });
@@ -318,6 +323,11 @@ export class World {
 
   /** Where the pilot would build right now (for the ghost preview), or null. */
   ghostFor(p) {
+    if (this.cfg.game.buildMode === 'carousel') { // an empty spot: what one press would put there
+      const o = p.carousel;
+      if (!o || o.pend || o.target || !o.next) return null;
+      return { x: o.x, y: o.y, angle: o.angle, sprite: o.next.sprite };
+    }
     if (this.cfg.game.buildMode === 'tree') { // the empty spot you're standing at (drawn as a silhouette)
       const o = p.treeOpt;
       if (!o || o.target) return null;
@@ -326,7 +336,7 @@ export class World {
     }
     if (p.state !== 'on_planet' || !p.canBuild(this)) return null;
     const s = p.buildSlot();
-    return s ? { x: s.x, y: s.y, angle: s.angle, sprite: p.building.sprite } : null;
+    return s ? { x: s.x, y: s.y, angle: s.angle, sprite: p.buildDef(this).sprite } : null;
   }
 
   /** @param {SimEvent} e */
@@ -360,6 +370,7 @@ export class World {
     for (const b of this.blasts) b.step(this);
 
     // ---- alarms
+    this.updatePower();
     this.updateAuras();
     for (const s of this.ships) s.alarms(this);
     for (const s of this.structures) s.alarms(this);
@@ -403,6 +414,7 @@ export class World {
       const frames = World.cycleFrames(s.def);
       if (!frames) continue;
       const p = owner.get(s.team);
+      if (p && !s.powered) continue; // no generator of mine on this planet: switched off
       const free = !p || (s.def.isGun && this.cfg.game.towersIgnoreProduction); // neutral, or a tower without upkeep
       if (!free && p.prodState === 2) continue; // no production: frozen
       s.clock += 1 / (frames * (free ? 1 : p.prodFactor)); // half production: half speed
@@ -502,7 +514,74 @@ export class World {
     return def.cost + def.costStep * n;
   }
 
+  /**
+   * needGenerator: a building works only on a planet with a generator of its side on it (generators always work,
+   * neutral towers too). Sets planet.genSides and structure.powered.
+   */
+  updatePower() {
+    const need = this.cfg.game.needGenerator;
+    for (const p of this.planets) p.genSides = null;
+    if (need) {
+      for (const s of this.structures) {
+        if (s.dead || s.team <= 0 || s.def.name !== 'generator') continue;
+        (s.planet.genSides ||= new Set()).add(this.sideOf(s.team));
+      }
+    }
+    for (const s of this.structures) {
+      s.powered = !need || s.team <= 0 || s.def.name === 'generator' || !!(s.planet.genSides && s.planet.genSides.has(this.sideOf(s.team)));
+    }
+  }
+
+  /** the building standing on spot k of planet p (or null) */
+  structureAtSlot(p, k) {
+    for (const s of this.structures) if (!s.dead && s.planet === p && p.slotAt(s.angle) === k) return s;
+    return null;
+  }
+
+  /** may this building go on spot k of planet p? (generator spots take generators only, and only they do) */
+  slotAllows(p, k, def) {
+    if (this.cfg.game.genMode !== 'spots') return true;
+    return p.isGenSlot(k) === (def.name === 'generator');
+  }
+
   // ---------------- actions ----------------
+  /** a new building on spot k of planet p (the caller pays) */
+  placeAt(team, def, p, k, paid = 0) {
+    const a = p.angle + k * p.buildingArc;
+    const s = new Structure(this.nextId(), def, team, p, a, p.x + ldx(p.size / 2, a), p.y + ldy(p.size / 2, a), this.cfg.game);
+    s.paid = paid;
+    s.powered = true;
+    this.structures.push(s);
+    this.ownedFrame = -1;
+    if (this.stats[team]) this.stats[team].buildingsBuilt++;
+    this.emit({ type: 'sound', name: 'build', x: s.x, y: s.y });
+    return s;
+  }
+
+  /** one-button build: a building becomes another type (same spot, same share of its health, a fresh clock) */
+  replaceStructure(old, def, paid = 0) {
+    const s = new Structure(this.nextId(), def, old.team, old.planet, old.angle, old.x, old.y, this.cfg.game);
+    s.hp = Math.max(1, Math.round(def.hp * Math.min(1, old.hp / old.def.hp)));
+    s.paid = paid;
+    s.powered = old.powered;
+    old.dead = true; // removed quietly
+    this.structures = this.structures.filter((x) => x !== old);
+    this.structures.push(s);
+    this.ownedFrame = -1;
+    if (this.stats[s.team]) this.stats[s.team].buildingsBuilt++;
+    this.emit({ type: 'sound', name: 'build', x: s.x, y: s.y });
+    return s;
+  }
+
+  /** one-button build: the owner takes a building down (no refund) */
+  demolish(s) {
+    s.dead = true;
+    this.structures = this.structures.filter((x) => x !== s);
+    this.ownedFrame = -1;
+    this.emit({ type: 'explosion', x: s.x, y: s.y, size: 25, life: 18 });
+    this.emit({ type: 'sound', name: 'explode1', x: s.x, y: s.y, vol: 0.6 });
+  }
+
   /** @param {Pilot} pilot @param {import('./data.js').BuildingDef} def */
   buildStructure(pilot, def) {
     const slot = pilot.buildSlot();
@@ -620,6 +699,7 @@ export class World {
    * with the most buildings there (the current holder keeps it on a tie).
    */
   updatePlanetOwnership() {
+    this.updatePower(); // buildings placed or lost this frame
     for (const p of this.planets) {
       let team = 0, neutralGuns = false;
       /** @type {Record<number, number>} */
@@ -627,6 +707,7 @@ export class World {
       for (const s of this.structures) {
         if (s.planet !== p || s.dead) continue;
         if (s.team === 0) { neutralGuns = true; continue; }
+        if (!s.powered) continue; // needGenerator: buildings without a generator of their side here don't hold it
         count[s.team] = (count[s.team] || 0) + 1;
         if (team === 0) team = s.team;
         else if (team > 0 && !this.allied(team, s.team)) team = -1; // contested

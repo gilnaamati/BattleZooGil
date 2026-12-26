@@ -136,7 +136,11 @@ export class AIPlayer {
       let e = perPlanet.get(s.planet);
       if (!e) { e = { total: 0, mine: 0, enemy: 0, myGuns: 0, myEyes: 0, enemyGuns: 0, myGens: 0 }; perPlanet.set(s.planet, e); }
       e.total++;
-      if (s.team !== this.team && world.allied(s.team, this.team)) { e.ally = (e.ally || 0) + 1; continue; } // an ally's
+      if (s.team !== this.team && world.allied(s.team, this.team)) { // an ally's
+        e.ally = (e.ally || 0) + 1;
+        if (s.def.name === 'generator') e.allyGens = (e.allyGens || 0) + 1;
+        continue;
+      }
       if (s.team === this.team) {
         e.mine++;
         if (s.def.isGun) e.myGuns++;
@@ -154,6 +158,18 @@ export class AIPlayer {
   }
 
   info(sv, P) { return sv.perPlanet.get(P) || { total: 0, mine: 0, enemy: 0, myGuns: 0, myEyes: 0, enemyGuns: 0, myGens: 0 }; }
+
+  /** generator spots: free generator spots on P (all free spots when generators go anywhere) */
+  freeGenSlots(world, P, free = this.freeSlots(world, P)) {
+    return world.cfg.game.genMode === 'spots' ? free.filter((k) => P.isGenSlot(k)) : free;
+  }
+
+  /** needGenerator: do my buildings work on P (a generator of mine or an ally's there)? */
+  powered(world, sv, P) {
+    if (!world.cfg.game.needGenerator) return true;
+    const i = this.info(sv, P);
+    return i.myGens + (i.allyGens || 0) > 0;
+  }
 
   /** choose the enemy to pick on (re-checked every few seconds) */
   chooseEnemy(world, me) {
@@ -243,6 +259,8 @@ export class AIPlayer {
       const P = me.pusher;
       if (plan.kind === 'build' && plan.planet === P && world.cfg.game.buildMode === 'tree') {
         this.treeBuild(world, me, P, plan, out, press);
+      } else if (plan.kind === 'build' && plan.planet === P && world.cfg.game.buildMode === 'carousel') {
+        this.carouselBuild(world, me, P, plan, out, press);
       } else if (plan.kind === 'build' && plan.planet === P) {
         const slotAngle = P.angle + plan.slot * P.buildingArc;
         const d = angleDiff(pdir(P.x, P.y, me.x, me.y), slotAngle);
@@ -321,6 +339,42 @@ export class AIPlayer {
       this.timer = Math.min(this.timer, 4);
       this.buildDelay = this.level === 'easy' ? 120 + Math.floor(this.rng.random(240)) : this.level === 'medium' ? 30 : 0;
     } else this.idleRun(world, me, out);
+  }
+
+  /**
+   * One-button build: walk to the slot, press build until the spot shows the building we want (it cycles, skipping
+   * what we can't afford), then step off — that pays for it and finishes it.
+   */
+  carouselBuild(world, me, P, plan, out, press) {
+    const want = world.cfg.buildings[plan.menu - 1];
+    const cost = world.costOf(this.team, want);
+    const c = me.carousel, pend = me.pend;
+    if (pend && pend.planet === P && pend.k === plan.slot && pend.def === want) {
+      // done choosing: step off the spot (to the side we came from) and the building is paid and finished
+      if (plan.dir == null) plan.dir = this.rng.random(1) < 0.5 ? 1 : -1;
+      if (plan.dir > 0) out.right = true; else out.left = true;
+      plan.leaving = true;
+      return;
+    }
+    if (plan.leaving) { // it's built (or someone took the spot): next decision
+      this.plan = { kind: 'wait' };
+      this.waitFrames = 0;
+      this.timer = Math.min(this.timer, 4);
+      this.buildDelay = this.level === 'easy' ? 120 + Math.floor(this.rng.random(240)) : this.level === 'medium' ? 30 : 0;
+      return;
+    }
+    const slotAngle = P.angle + plan.slot * P.buildingArc;
+    const d = angleDiff(pdir(P.x, P.y, me.x, me.y), slotAngle);
+    const waitSecs = me.res >= cost ? 0 : (cost - me.res) / Math.max(0.1, me.resRate);
+    if (waitSecs > 1.5 && !pend) { this.waitFrames++; this.idleRun(world, me, out); return; }
+    if (!c || c.k !== plan.slot || c.target) {
+      if (Math.abs(d) < 1 && c && c.target) { this.plan = { kind: 'wait' }; return; } // the spot was taken
+      if (d > 0) out.left = true; else out.right = true;
+      return;
+    }
+    if (me.res < cost) { this.idleRun(world, me, out); return; }
+    plan.presses = (plan.presses || 0) + (press('shoot') ? 1 : 0);
+    if (plan.presses > 8) this.plan = { kind: 'wait' }; // the cycle never reached it
   }
 
   /** nothing to do on a planet: run back and forth (never stand still) */
@@ -562,7 +616,7 @@ export class AIPlayer {
         this.setMode('return');
       } else if (free.length) {
         const eye = world.cfg.buildings.find((b) => b.name === 'eye_factory');
-        if (eye) { this.planBuild(world, me, P, free, eye.menu); return; }
+        if (eye && this.planBuild(world, me, P, free, eye.menu)) return;
       }
     }
     if (this.mode === 'return') {
@@ -594,17 +648,26 @@ export class AIPlayer {
       }
       if (this.threatChoice.hold && free.length) {
         const menu = this.defenceBuilding(world, me);
-        if (menu) { this.planBuild(world, me, P, free, menu); return; }
+        if (menu && this.planBuild(world, me, P, free, menu)) return;
       } else if (!this.threatChoice.hold) {
         const T = this.expansionTarget(world, me, P, sv, false, true);
         if (T) { this.plan = { kind: 'expand', from: P, target: T, launched: false }; return; }
       }
     }
 
+    // ---- generator spots: a planet only works for us with our generator on it
+    const genFree = this.freeGenSlots(world, P, free);
+    const spots = world.cfg.game.genMode === 'spots';
+    if (!this.powered(world, sv, P)) {
+      if (genFree.length && this.planBuild(world, me, P, free, this.menuOf(world, 'generator'))) return;
+      const T = this.expansionTarget(world, me, P, sv, false); // no generator spot left for us here: go elsewhere
+      if (T) { this.plan = { kind: 'expand', from: P, target: T, launched: false }; return; }
+    }
+
     // ---- expand?
     const myPlanets = me.planets;
     const filled = P.maxBuilding ? (P.maxBuilding - free.length) / P.maxBuilding : 1;
-    const gensFirst = here.myGens < Math.round(D.gensPerPlanet) && free.length > 0;
+    const gensFirst = here.myGens < Math.round(D.gensPerPlanet) && genFree.length > 0;
     // expand chance is per half second, whatever the reaction time
     const pExpand = 1 - Math.pow(1 - Math.min(0.99, D.expand), this.reaction(world) / 30);
     // while the economy is below target, stay and build (moving costs time) — unless this style spreads out
@@ -616,7 +679,13 @@ export class AIPlayer {
       if (T) { this.plan = { kind: 'expand', from: P, target: T, launched: false }; return; }
     }
     if (free.length) {
-      const menu = gensFirst ? this.menuOf(world, 'generator') : this.chooseBuilding(world, me, P, sv);
+      let menu = gensFirst ? this.menuOf(world, 'generator') : this.chooseBuilding(world, me, P, sv);
+      if (spots && menu === this.menuOf(world, 'generator') && !genFree.length) {
+        // we want more power but this planet's generator spots are full: find one elsewhere, or build an eye meanwhile
+        const T = this.expansionTarget(world, me, P, sv, false, false, false, true);
+        if (T && this.roll(0.6)) { this.plan = { kind: 'expand', from: P, target: T, launched: false }; return; }
+        menu = this.menuOf(world, 'eye_factory');
+      }
       // attack factories belong where their ships reach the enemy: go forward first (Aggressive, Saboteur)
       const def = world.cfg.buildings[menu - 1];
       if (def && def.buildUnit && def.name !== 'eye_factory' && D.forwardArmy > 0) {
@@ -629,21 +698,26 @@ export class AIPlayer {
           }
         }
       }
-      if (menu) { this.planBuild(world, me, P, free, menu); return; }
+      if (menu && this.planBuild(world, me, P, free, menu)) return;
     }
     this.plan = { kind: 'wait' };
   }
 
   menuOf(world, name) { return world.cfg.buildings.find((b) => b.name === name)?.menu || 0; }
 
+  /** plan to build `menu` on the nearest free slot that may take it; false if there is none */
   planBuild(world, me, P, free, menu) {
+    const def = world.cfg.buildings[menu - 1];
+    const ok = def ? free.filter((k) => world.slotAllows(P, k, def)) : free;
+    if (!ok.length) return false;
     const cur = pdir(P.x, P.y, me.x, me.y) - P.angle;
-    let bestK = free[0], bestD = Infinity;
-    for (const k of free) {
+    let bestK = ok[0], bestD = Infinity;
+    for (const k of ok) {
       const d = Math.abs(angleDiff(cur, k * P.buildingArc));
       if (d < bestD) { bestD = d; bestK = k; }
     }
     this.plan = { kind: 'build', planet: P, slot: bestK, menu };
+    return true;
   }
 
   /** the planet with most of our buildings, as far from the enemy as possible */
@@ -662,7 +736,7 @@ export class AIPlayer {
    * Where to go next. capped: only own planets with room, or one frontier planet (Technology / Leader).
    * safe: running away from an attack (prefer planets far from the enemy).
    */
-  expansionTarget(world, me, P, sv, capped, safe = false, forward = false) {
+  expansionTarget(world, me, P, sv, capped, safe = false, forward = false, wantGen = false) {
     const D = this.dials;
     const g = world.cfg.game;
     const late = g.winByTime && world.timeLeft >= 0 && world.timeLeft < world.timeLimitFrames * 0.3;
@@ -678,6 +752,7 @@ export class AIPlayer {
       const d = pdist(P.x, P.y, T.x, T.y) - P.size / 2 - T.size / 2;
       if (d > 3500) continue;
       if (T.team > 0 && T.team !== this.team && world.allied(T.team, this.team)) continue; // an ally's planet: theirs to fill
+      if (g.genMode === 'spots' && (wantGen || (g.needGenerator && !this.powered(world, sv, T))) && !this.freeGenSlots(world, T).length) continue; // no generator spot for us there
       let s = d;
       if (T.team === 0) s /= D.neutral;
       else if (T.team === this.team) s *= capped ? 0.5 : 1.4;

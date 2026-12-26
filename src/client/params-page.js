@@ -1,7 +1,7 @@
 // @ts-check
 // The parameters page: every game parameter in foldable sections, saved as overrides in this browser.
-import { AI_TUNING_SETS, AI_STYLE_LABELS, makeConfig } from '../sim/data.js';
-import { loadOverrides, saveOverrides, countChanged, activeSet } from './params.js';
+import { AI_TUNING_SETS, AI_STYLE_LABELS, makeConfig, setKind } from '../sim/data.js';
+import { loadOverrides, saveOverrides, countChanged, setOf } from './params.js';
 import { VERSION } from './version.js';
 
 /** [title, [key, label, help][]] — sections of the general game parameters
@@ -127,6 +127,15 @@ const SECTIONS = [
     ['hitTestInterval', 'Hit test every (frames)', ''], ['structureRadius', 'Min distance between buildings', ''],
     ['pickupOrderRange', 'Pick-up call range', ''], ['followOrderRange', 'Escort range', ''],
   ]],
+  ['Generator spots & one-button build', [
+    ['genSpotShare', 'Generator spots per planet (share)', 'Generator-spot matches: about this share of a planet\'s spots are generator spots, side by side (random, so bigger planets get more). Every player\'s territory gets the same number'],
+    ['genSpotsMax', 'Most generator spots on a planet', ''],
+    ['genSpotsGiantMax', 'Most generator spots on a giant planet', ''],
+    ['needGenerator', 'A planet needs your generator', 'true: your buildings on a planet only work (and the planet is only yours) while one of your — or an ally\'s — generators stands on it'],
+    ['carouselTapSeconds', 'One button: Down tap (s)', 'Down released sooner than this = back one building; held longer = take down / wreck'],
+    ['demolishSeconds', 'One button: take down your building (s)', 'Hold Down this long on your own building to remove it (no refund), or to drop an unfinished change'],
+    ['pilotWreckRate', 'One button: wreck enemy buildings (health/s)', 'Holding Down next to an enemy building takes this much health per second (1000 = 5 s for a normal building, 10 s for a 2000-health generator)'],
+  ]],
   ['Player aura', [
     ['auraRadius', 'Aura radius', 'Your own ships within this distance of you are boosted (0 = no aura)'],
     ['auraFireRateBonus', 'Aura fire-rate bonus', '0.1 = ships inside fire 10 % faster'],
@@ -162,20 +171,21 @@ const SKIP_TABLE_KEYS = new Set(['name', 'menu', 'sprite', 'label', 'sound', 'bu
 
 let ov = loadOverrides();
 const $ = (s) => /** @type {HTMLElement} */ (document.querySelector(s));
-// The two build modes keep separate parameter sets: classic at the top level, build-tree under ov.tree (its
-// defaults are the classic ones with a few changes, see TREE_DEFAULTS). The page edits the set of the chosen mode.
-const isTree = () => ov.buildMode === 'tree';
-/** defaults of the chosen mode */
-let D = makeConfig(isTree() ? { buildMode: 'tree' } : {});
+// Three parameter sets: "generators everywhere" at the top level, "generator spots" under ov.spots and the build-tree
+// mode under ov.tree (their defaults are the first set's with a few changes, see SPOTS_DEFAULTS / TREE_DEFAULTS).
+// The page edits the set picked at the top (ov.editSet, by default the one the game setup card uses).
+const editSet = () => ov.editSet || setKind(ov);
+const defaultsOf = (k) => makeConfig(k === 'tree' ? { buildMode: 'tree' } : k === 'spots' ? { genMode: 'spots' } : {});
+/** defaults of the set being edited */
+let D = defaultsOf(editSet());
 const AI_DEF = (id) => D.aiSets[id];
 
 function getOv(group, sub, key) {
-  const o = activeSet(ov);
+  const k = editSet(), o = k === 'tree' ? ov.tree || {} : k === 'spots' ? ov.spots || {} : ov;
   return sub ? o[group]?.[sub]?.[key] : o[group]?.[key];
 }
 function setOv(group, sub, key, value) {
-  if (isTree()) ov.tree ||= {};
-  const o = isTree() ? ov.tree : ov;
+  const o = setOf(ov, editSet());
   if (sub) { o[group] ||= {}; o[group][sub] ||= {}; if (value === undefined) delete o[group][sub][key]; else o[group][sub][key] = value; }
   else { o[group] ||= {}; if (value === undefined) delete o[group][key]; else o[group][key] = value; }
   saveOverrides(ov);
@@ -250,18 +260,23 @@ function table(title, group, entries, labelOf) {
   return outer;
 }
 
+const SET_NOTES = {
+  everywhere: '<b>Generators anywhere.</b> The parameters for matches where power generators can go on any building spot — with the classic menu or the one-button build (both chosen on the game setup card, on the title screen or in the lobby).',
+  spots: '<b>Generator spots.</b> The parameters for matches where generators can only go on each planet\'s generator spots (a few, side by side) and a planet works for you only with one of your generators on it. A separate set: it starts as a copy of the first one with stronger, tougher generators that don\'t get dearer.',
+  tree: '<b>Build tree mode.</b> On a planet: <b>X</b> / <b>Z</b> (or your two buttons) build a power generator or an eye factory on a free spot; standing on your own building they upgrade it (eye factory → dog / bird, generator → tower / abomination). <b>↑</b> jumps, <b>↓</b> sells the building you stand on for half of everything it cost, <b>Space</b> shows the tree. A separate set: it starts as a copy of the first one (upgrades cost less — the building they grow from is already paid — and the first generator costs 10).',
+};
+
 function build() {
-  D = makeConfig(isTree() ? { buildMode: 'tree' } : {});
+  const k = editSet();
+  D = defaultsOf(k);
   const G = D.game;
-  /** @type {any} */ ($('#buildMode')).value = isTree() ? 'tree' : 'classic';
-  $('#modeNote').innerHTML = isTree()
-    ? '<b>Build tree mode.</b> On a planet: <b>X</b> / <b>Z</b> (or your two buttons) build a power generator or an eye factory on a free spot; standing on your own building they upgrade it (eye factory → dog / bird, generator → tower / abomination). <b>↑</b> jumps, <b>↓</b> sells the building you stand on for half of everything it cost, <b>Space</b> shows the tree. These parameters are a separate set: they start as copies of the classic ones (upgrades cost less — the building they grow from is already paid — and the first generator costs 10).'
-    : '<b>Classic mode.</b> Choose from the six buildings with ↑ / ↓ (or the wheel) and build with the build button. Switch to <b>Build tree</b> above to try the two-button upgrade mode — it has its own copy of every parameter.';
+  /** @type {any} */ ($('#editSet')).value = k;
+  $('#modeNote').innerHTML = SET_NOTES[k] + (k === setKind(ov) ? ' <i>(the set your game setup uses now)</i>' : '');
   const root = $('#sections');
   root.innerHTML = '';
-  const listed = new Set(['buildMode']); // set by the mode switch
+  const listed = new Set(['buildMode', 'genMode']); // chosen on the game setup card
   for (const [title, keys] of SECTIONS) {
-    root.append(section(title, keys.filter(([k]) => k !== 'buildMode').map(([k, label, help]) => { listed.add(k); return row('game', null, k, G[k], label, help); })));
+    root.append(section(title, keys.filter(([k]) => !listed.has(k)).map(([k, label, help]) => { listed.add(k); return row('game', null, k, G[k], label, help); })));
   }
   const other = Object.keys(G).filter((k) => !listed.has(k));
   if (other.length) root.append(section('Other', other.map((k) => row('game', null, k, G[k], k, ''))));
@@ -273,8 +288,8 @@ function build() {
   }
   refreshCounts();
 }
-$('#buildMode').addEventListener('change', () => {
-  ov.buildMode = /** @type {any} */ ($('#buildMode')).value;
+$('#editSet').addEventListener('change', () => {
+  ov.editSet = /** @type {any} */ ($('#editSet')).value;
   saveOverrides(ov);
   ov = loadOverrides();
   build();
@@ -282,7 +297,7 @@ $('#buildMode').addEventListener('change', () => {
 
 /** changed-value counters on every section header */
 function refreshCounts() {
-  const n = countChanged(ov);
+  const n = countChanged(ov, editSet());
   $('#count').textContent = n ? `${n} changed` : 'all defaults';
   document.querySelectorAll('details').forEach((d) => {
     const k = d.querySelectorAll('.row.changed').length;
@@ -294,9 +309,12 @@ document.addEventListener('change', () => setTimeout(refreshCounts, 0));
 document.addEventListener('click', (e) => { if (/** @type {HTMLElement} */ (e.target).classList?.contains('reset')) setTimeout(refreshCounts, 0); });
 
 $('#resetAll').onclick = () => {
-  if (!countChanged(ov)) return;
-  if (!confirm(`Put every ${isTree() ? 'build-tree mode' : 'classic'} parameter back to its default?`)) return;
-  if (isTree()) ov.tree = {}; else ov = { buildMode: ov.buildMode, tree: ov.tree };
+  const k = editSet();
+  if (!countChanged(ov, k)) return;
+  if (!confirm(`Put every parameter of the "${{ everywhere: 'generators anywhere', spots: 'generator spots', tree: 'build tree' }[k]}" set back to its default?`)) return;
+  if (k === 'tree') ov.tree = {};
+  else if (k === 'spots') ov.spots = {};
+  else ov = { buildMode: ov.buildMode, genMode: ov.genMode, editSet: ov.editSet, tree: ov.tree, spots: ov.spots };
   saveOverrides(ov); ov = loadOverrides(); build();
 };
 $('#expand').onclick = () => {

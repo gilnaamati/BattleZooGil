@@ -34,7 +34,79 @@ export class Planet {
     this.territory = 0; // circular maps: player number whose starting territory this planet is in (0 = common)
     this.center = false; // circular maps: one of the neutral planets filling the middle
     this.giant = false; // circular maps: one of the 1–2 huge planets near the centre (guarded by neutral towers)
+    /** @type {any} rectangle maps: the player area this planet was made for */
+    this.area = null;
+    /** @type {Planet|null} classic map: the mirror image of this planet on the other side */
+    this.mirror = null;
+    // generator spots (genMode 'spots'): genCount spots in a row, starting at spot genStart
+    this.genStart = 0;
+    this.genCount = -1; // -1 = not assigned (generators anywhere)
+    /** @type {Set<number>|null} needGenerator: sides with a generator here (World.updatePower) */
+    this.genSides = null;
   }
+
+  /** number of distinct building spots (classic maps have fractional maxBuilding: the last spot overlaps the first) */
+  get slots() { return Math.max(1, Math.round(this.maxBuilding)); }
+
+  /** index (0..slots-1) of the building spot at `angle` (degrees, absolute) */
+  slotAt(angle) {
+    const n = this.slots, k = Math.round((angle - this.angle) / this.buildingArc);
+    return ((k % n) + n) % n;
+  }
+
+  /** is spot `k` a generator spot? (always false when generator spots aren't used) */
+  isGenSlot(k) {
+    if (this.genCount <= 0) return false;
+    const n = this.slots;
+    return ((k - this.genStart) % n + n) % n < this.genCount;
+  }
+}
+
+/**
+ * Generator spots: every planet gets a row of generator spots, about genSpotShare of its spots (random, bigger
+ * planets more), at least 1 and at most genSpotsMax (genSpotsGiantMax on giants), always leaving one normal spot.
+ * Every player's starting territory gets the same total (`target`, worked out from the first territories when null);
+ * the shared planets in between are left random. Returns the per-territory total used.
+ * @param {Planet[]} planets planets still without generator spots
+ * @param {{random:(n:number)=>number}} rng
+ * @param {any} g
+ * @param {number|null} target
+ */
+export function assignGenSpots(planets, rng, g, target = null) {
+  const cap = (p) => Math.max(1, Math.min(p.giant ? g.genSpotsGiantMax : g.genSpotsMax, p.slots - 1));
+  const todo = planets.filter((p) => p.genCount < 0 && !p.mirror); // mirrored planets copy theirs below
+  for (const p of todo) {
+    const want = p.slots * g.genSpotShare * (0.55 + rng.random(0.9));
+    p.genCount = Math.max(1, Math.min(cap(p), Math.round(want)));
+    p.genStart = Math.floor(rng.random(p.slots));
+  }
+  // equal totals per starting territory (circular: territory, rectangle: area; classic maps are mirrored below)
+  /** @type {Map<any, Planet[]>} */
+  const groups = new Map();
+  for (const p of todo) {
+    const key = p.territory || p.area;
+    if (!key) continue;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(p);
+  }
+  const total = (list) => list.reduce((k, p) => k + p.genCount, 0);
+  if (target == null && groups.size) target = Math.round([...groups.values()].reduce((k, l) => k + total(l), 0) / groups.size);
+  for (const list of groups.values()) {
+    for (let guard = 0; guard < 200 && total(list) !== target; guard++) {
+      const up = total(list) < target;
+      const can = list.filter((p) => (up ? p.genCount < cap(p) : p.genCount > 1));
+      if (!can.length) break;
+      // grow the biggest planets first, shrink the smallest first (bigger planets keep more generator spots)
+      can.sort((a, b) => (up ? b.maxBuilding / (b.genCount + 1) - a.maxBuilding / (a.genCount + 1) : a.maxBuilding / a.genCount - b.maxBuilding / b.genCount));
+      can[0].genCount += up ? 1 : -1;
+    }
+  }
+  // classic map: the left side mirrors the right
+  for (const p of planets) if (p.mirror && p.mirror.genCount >= 0 && p.genCount < 0) {
+    p.genCount = p.mirror.genCount;
+    p.genStart = p.mirror.genStart;
+  }
+  return target ?? 0;
 }
 
 const sizeFor = (spots, g) => (spots * g.buildingCirc) / Math.PI;
@@ -102,6 +174,7 @@ function createClassicMap(rng, nextId, cfg) {
     place(bAvg - dev);
   }
   const left = right.map((p) => new Planet(nextId(), rCenter - (p.x - rCenter), p.y, p.size, p.maxBuilding, rng, g));
+  left.forEach((q, i) => { q.mirror = right[i]; });
   return {
     style: 'classic', planets: [...right, ...left], W, H, cornerR: 0,
     areas: [{ x: W / 2, y: 0, w: W / 2, h: H }, { x: 0, y: 0, w: W / 2, h: H }],
@@ -199,6 +272,7 @@ export function populateArea(rng, nextId, cfg, map, a) {
     // no room left: drop it somewhere in the area anyway, the planets' repulsion will spread them out
     if (!placed) placed = { x: a.x + a.w / 2 + rng.random(200) - 100, y: a.y + a.h / 2 + rng.random(200) - 100 };
     const p = new Planet(nextId(), placed.x, placed.y, size, n, rng, g);
+    p.area = a;
     map.planets.push(p);
     mine.push(p);
   }

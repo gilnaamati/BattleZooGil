@@ -25,3 +25,6 @@
 - Decisions so far: players may board (and capture) enemy ships (an ally's ship is only borrowed). Online modes: free-for-all,
   team battles (`World` opts `sides` = team→side; `world.allied(a, b)` for every friend/foe check) and team battles with a
   shared economy (`sharedEconomy`: allies' `res`/`resMax` live in `world.pools[side]`).
+- Build methods (`game.buildMode`): 'classic' | 'carousel' (one button) | 'tree'; generator mode (`game.genMode`): 'everywhere' |
+  'spots' (planet.genStart/genCount, `needGenerator`). Parameter sets: top level = everywhere, `.spots`, `.tree` (`setKind` in data.js);
+  chosen on the game setup card, not mid-match (except classic ↔ carousel).

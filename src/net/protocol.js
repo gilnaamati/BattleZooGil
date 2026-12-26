@@ -47,7 +47,7 @@ const clampAxis = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.max
 export function encodeMap(w) {
   return {
     t: 'map', mv: w.mapVersion, players: w.players, W: w.W, H: w.H, cornerR: w.map.cornerR, winNumber: w.winNumber,
-    planets: w.planets.map((p) => [p.id, r0(p.x), r0(p.y), r1(p.size), p.frame, r0(p.angle), p.maxBuilding]),
+    planets: w.planets.map((p) => [p.id, r0(p.x), r0(p.y), r1(p.size), p.frame, r0(p.angle), p.maxBuilding, p.genStart, p.genCount]),
     // nebula circles in polar form around the centre (the client turns them by the frame number) + 'galaxy turns'
     nb: w.nebulae.map((c) => [r0(c.d), Math.round(c.a0 * 1e5) / 1e5, r0(c.r), c.id]),
     gx: w.galaxy ? 1 : 0,
@@ -82,12 +82,12 @@ export function encodeSnapshot(w, team, events, view = null) {
       return [p.team, r1(p.x), r1(p.y), r0(p.imageAngle), p.facing, ANIMS.indexOf(p.anim), r1(p.animFrame),
         STATES.indexOf(p.state), p.ship ? p.ship.id : 0, r0(p.res), r0(p.resMax), r1(p.resRate), p.resSupply,
         p.resUsage, p.prodState, p.planets, p.selected, g ? [r0(g.x), r0(g.y), r0(g.angle)] : 0,
-        p.jetpack ? r0(p.jetpackDir) : -1, p.callShip ? p.callShip.id : 0, r0(p.jetAim), Math.round(p.holdShown * 100), p.holding === 'build' ? 1 : p.holding === 'scroll' ? 2 : 0, treeRow(w, p)];
+        p.jetpack ? r0(p.jetpackDir) : -1, p.callShip ? p.callShip.id : 0, r0(p.jetAim), Math.round(p.holdShown * 100), p.holding === 'build' ? 1 : p.holding === 'scroll' ? 2 : 0, treeRow(w, p), carRow(w, p)];
     }),
     sh: w.ships.filter((s) => near(s.x, s.y)).map((s) => [s.id, SHIP_TYPES.indexOf(s.def.name), s.team, r1(s.x), r1(s.y),
       r0(s.angle), r0(s.hp), s.pilotRef ? s.pilotRef.team : 0, s.loaded, s.inAura ? 1 : 0, s.charging ? Math.round(s.chargeShown * 100) : -1]),
     st: w.structures.filter((s) => near(s.x, s.y)).map((s) => [s.id, s.def.menu - 1, s.team, r0(s.x), r0(s.y), r0(s.angle),
-      r0(s.hp), s.active ? 1 : 0, r0(s.gunDir), Math.round(s.clock * 100), s.prodFactor === 2 ? 1 : 0]),
+      r0(s.hp), s.active ? 1 : 0, r0(s.gunDir), Math.round(s.clock * 100), s.prodFactor === 2 ? 1 : 0, s.powered === false ? 1 : 0]),
     pr: w.projectiles.filter((b) => near(b.x, b.y)).map((b) => [b.id, BULLET_TYPES.indexOf(b.def.name), b.team, r1(b.x), r1(b.y),
       r0(b.direction), r1(b.wiggle)]),
     // minimap: enemy ships hidden in nebulae don't show
@@ -110,6 +110,31 @@ export function treeRow(w, p) {
   if (!o) return 0;
   const idx = (d) => (d ? w.cfg.buildings.indexOf(d) : -1);
   return [idx(o.defs[0]), idx(o.defs[1]), r0(o.costs[0] || 0), r0(o.costs[1] || 0), o.sell, o.target ? 1 : 0];
+}
+
+const DOWN_KINDS = ['', 'demolish', 'cancel', 'wreck'];
+/**
+ * One-button build: the pilot's spot and what's going on there — [current building, unfinished building (or -1),
+ * spot x, y, angle, building being changed (id or 0), price if I step off now, Down hold 0..100, Down kind,
+ * what one press would put on the empty spot (or -1), "can't afford" flash, generator spot, enemy building] — or 0
+ * (not in this mode); [current building] alone when not on a spot.
+ */
+export function carRow(w, p) {
+  if (w.cfg.game.buildMode !== 'carousel') return 0;
+  const B = w.cfg.buildings, idx = (d) => (d ? B.indexOf(d) : -1);
+  const sel = B.findIndex((b) => b.name === p.carSel);
+  const o = p.carousel;
+  if (!o) return [sel];
+  return [sel, idx(o.pend && o.pend.def), r0(o.x), r0(o.y), r0(o.angle), o.target ? o.target.id : 0, r0(o.cost),
+    Math.round(p.downShown * 100), DOWN_KINDS.indexOf(p.downKind), idx(o.next), w.frame - p.cantAfford < 40 ? 1 : 0, o.gen ? 1 : 0, o.foe ? 1 : 0];
+}
+
+/** @returns {{sel:number, pend:number, x:number, y:number, angle:number, target:number, cost:number, down:number, downKind:string, next:number, flash:boolean, gen:boolean, foe:boolean, at:boolean}|null} */
+export function decodeCar(q) {
+  if (!q) return null;
+  if (q.length < 2) return { sel: q[0], pend: -1, x: 0, y: 0, angle: 0, target: 0, cost: 0, down: 0, downKind: '', next: -1, flash: false, gen: false, foe: false, at: false };
+  return { sel: q[0], pend: q[1], x: q[2], y: q[3], angle: q[4], target: q[5], cost: q[6], down: q[7] / 100, downKind: DOWN_KINDS[q[8]] || '',
+    next: q[9], flash: !!q[10], gen: !!q[11], foe: !!q[12], at: true };
 }
 
 /** Per building type (cfg.buildings order): how many I own, and how many of its ships I have flying. */

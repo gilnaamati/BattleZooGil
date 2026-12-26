@@ -2,6 +2,7 @@
 // Renderer: couch split-screen (original dashboard art) and online full-screen view with its own HUD.
 // Everything is drawn from a ViewModel (see viewmodel.js), so local and online games share this code.
 import { ldx, ldy, pdist } from '../sim/gm.js';
+import { CAROUSEL_ORDER } from '../sim/data.js';
 import { SPRITES, drawSprite, teamSheet, silhouetteSheet } from './assets.js';
 
 /** @typedef {import('./viewmodel.js').ViewModel} ViewModel */
@@ -197,6 +198,7 @@ function drawView(ctx, vm, focus, port) {
       ctx.beginPath(); ctx.arc(p.x, p.y, p.size / 2 + 6, 0, Math.PI * 2); ctx.stroke();
       ctx.globalAlpha = 1;
     }
+    if ((p.genCount ?? -1) > 0) drawGenSpots(ctx, vm, p);
   }
 
   // projectiles (depth 101)
@@ -208,9 +210,14 @@ function drawView(ctx, vm, focus, port) {
 
   // structures (depth 100)
   const now = performance.now();
+  // one-button build: a building someone is changing shows as what it's becoming (drawn with the pilots below)
+  const changing = new Set();
+  for (const p of vm.pilots) if (p.car && p.car.pend >= 0 && p.car.target) changing.add(p.car.target);
   for (const s of vm.structures) {
     if (!inView(s.x, s.y, 80)) continue;
-    unit(ctx, s.def.sprite, s.team, s.x, s.y, 1, 1, s.angle, s.active ? 1 : 0.55);
+    if (s.id != null && changing.has(s.id)) continue;
+    unit(ctx, s.def.sprite, s.team, s.x, s.y, 1, 1, s.angle, s.powered === false ? 0.4 : s.active ? 1 : 0.55);
+    if (s.powered === false) noPowerIcon(ctx, s);
     if (s.def.isGun) unit(ctx, 'spr_gun_mount', s.team, s.x + ldx(20, s.angle), s.y + ldy(20, s.angle), 1, 1, s.gunDir);
     structureBars(ctx, s);
     if (s.def.name === 'generator' && s.def.supply > 0 && s.id != null) powerTick(s, now);
@@ -225,7 +232,31 @@ function drawView(ctx, vm, focus, port) {
     for (const s of vm.structures) {
       if (pdist(s.x, s.y, p.x, p.y) < 90) { ctx.beginPath(); ctx.arc(s.x, s.y, G.structureRadius, 0, Math.PI * 2); ctx.stroke(); }
     }
-    if (vm.cfg.game.buildMode === 'tree') {
+    if (vm.cfg.game.buildMode === 'carousel') {
+      const c = p.car;
+      if (c && c.at) {
+        const pulse = 0.55 + 0.25 * Math.sin(performance.now() / 180);
+        if (c.pend >= 0) { // unfinished: what the spot will become when the pilot steps off
+          const d = vm.cfg.buildings[c.pend];
+          unit(ctx, d.sprite, p.team, c.x, c.y, 1, 1, c.angle, pulse);
+          ctx.save();
+          ctx.strokeStyle = colorOf(p.team); ctx.lineWidth = 2; ctx.setLineDash([6, 6]); ctx.lineDashOffset = -performance.now() / 40;
+          ctx.globalAlpha = 0.8;
+          ctx.beginPath(); ctx.arc(c.x, c.y, 34, 0, Math.PI * 2); ctx.stroke();
+          ctx.restore();
+        } else if (c.next >= 0 && !c.target && p.team === port.me) {
+          drawSprite(ctx, silhouetteSheet(vm.cfg.buildings[c.next].sprite), 0, c.x, c.y, 1, 1, c.angle, 0.25 + 0.12 * Math.sin(performance.now() / 220));
+        }
+        if (c.down > 0) { // demolish / drop / wreck progress around the spot
+          ctx.save();
+          ctx.strokeStyle = c.downKind === 'wreck' ? '#ff4d4d' : c.downKind === 'cancel' ? '#aab' : '#ffa53a';
+          ctx.lineWidth = 6; ctx.globalAlpha = 0.9;
+          ctx.beginPath(); ctx.arc(c.x, c.y, 44, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * c.down); ctx.stroke();
+          ctx.globalAlpha = 0.25; ctx.beginPath(); ctx.arc(c.x, c.y, 44, 0, Math.PI * 2); ctx.stroke();
+          ctx.restore();
+        }
+      }
+    } else if (vm.cfg.game.buildMode === 'tree') {
       // build-tree mode: a pale silhouette on the free spot; a pulsing ring around the own building you stand on
       const t = p.tree;
       if (p.ghost && t && t[0] >= 0) {
@@ -241,7 +272,11 @@ function drawView(ctx, vm, focus, port) {
           ctx.restore();
         }
       }
-    } else if (p.ghost) unit(ctx, vm.cfg.buildings[p.selected - 1].sprite, p.team, p.ghost.x, p.ghost.y, 1, 1, p.ghost.angle, 0.3);
+    } else if (p.ghost) {
+      // classic: on a generator spot the build button always builds a generator
+      const def = genSpotAt(vm, p.ghost.x, p.ghost.y) ? vm.cfg.buildings.find((b) => b.name === 'generator') : vm.cfg.buildings[p.selected - 1];
+      unit(ctx, (def || vm.cfg.buildings[p.selected - 1]).sprite, p.team, p.ghost.x, p.ghost.y, 1, 1, p.ghost.angle, 0.3);
+    }
   }
 
   // calling a ship: a line from the pilot to the ship that's coming; where the jetpack would push
@@ -299,6 +334,7 @@ function drawView(ctx, vm, focus, port) {
     ctx.fillText(p.name || 'P' + p.team, p.x + ldx(48, p.imageAngle + 90), p.y + ldy(48, p.imageAngle + 90) + 5);
     if (p.team === port.me) {
       if (vm.cfg.game.buildMode === 'tree') drawTreeOptions(ctx, vm, p, port.keys || TREE_KEYS.online);
+      else if (vm.cfg.game.buildMode === 'carousel') drawCarousel(ctx, vm, p, port.keys || TREE_KEYS.online);
       else drawBuildWheel(ctx, vm, p);
     }
   }
@@ -445,6 +481,105 @@ const wheelState = new Map();
  * hour set by buildWheelPointer, and the wheel turns so the selected building sits in the ring.
  * @param {CanvasRenderingContext2D} ctx @param {ViewModel} vm @param {VPilot} p
  */
+/** generator spots of a planet: a yellow band along the surface, a bolt on every free one */
+function drawGenSpots(ctx, vm, p) {
+  const n = Math.max(1, Math.round(p.maxBuilding || 1)), arc = 360 / (p.maxBuilding || 1);
+  const r = p.size / 2;
+  const a1 = p.angle + p.genStart * arc - arc / 2, a2 = p.angle + (p.genStart + p.genCount - 1) * arc + arc / 2;
+  ctx.save();
+  ctx.strokeStyle = '#ffd21e'; ctx.globalAlpha = 0.45; ctx.lineWidth = 5;
+  ctx.beginPath(); ctx.arc(p.x, p.y, r + 2, -a2 * Math.PI / 180, -a1 * Math.PI / 180); ctx.stroke();
+  ctx.globalAlpha = 0.8;
+  for (let j = 0; j < p.genCount; j++) {
+    const k = (p.genStart + j) % n, a = p.angle + k * arc;
+    const x = p.x + ldx(r, a), y = p.y + ldy(r, a);
+    let taken = false;
+    for (const s of vm.structures) if (Math.abs(s.x - x) < 20 && Math.abs(s.y - y) < 20) { taken = true; break; }
+    if (!taken) text(ctx, '⚡', p.x + ldx(r + 16, a), p.y + ldy(r + 16, a), 16, '#ffd21e', 'center', 'middle');
+  }
+  ctx.restore();
+}
+
+/** is (x, y) — a spot on a planet's surface — a generator spot? */
+function genSpotAt(vm, x, y) {
+  if (vm.cfg.game.genMode !== 'spots') return false;
+  for (const p of vm.planets) {
+    if ((p.genCount ?? -1) <= 0 || Math.abs(pdist(p.x, p.y, x, y) - p.size / 2) > 6) continue;
+    const n = Math.max(1, Math.round(p.maxBuilding || 1)), arc = 360 / (p.maxBuilding || 1);
+    const ang = Math.atan2(-(y - p.y), x - p.x) * 180 / Math.PI;
+    const k = ((Math.round((ang - p.angle) / arc) % n) + n) % n;
+    return ((k - p.genStart) % n + n) % n < p.genCount;
+  }
+  return false;
+}
+
+/** a building switched off because its planet has no generator of its side: a crossed-out bolt above it */
+function noPowerIcon(ctx, s) {
+  const x = s.x + ldx(52, s.angle), y = s.y + ldy(52, s.angle);
+  text(ctx, '⚡', x, y, 18, 'rgba(255,90,90,0.9)', 'center', 'middle');
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255,90,90,0.9)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(x - 9, y + 9); ctx.lineTo(x + 9, y - 9); ctx.stroke();
+  ctx.restore();
+}
+
+/**
+ * One-button build: above the pilot, the buildings this spot can become (round and round), the one a press would
+ * pick / the unfinished one lit, prices (red = can't afford, skipped), the build key; a line on what happens next.
+ */
+function drawCarousel(ctx, vm, p, keys) {
+  const c = p.car;
+  if (!c || !c.at || p.state !== 'on_planet' || p.onShip) return;
+  const B = vm.cfg.buildings, spots = vm.cfg.game.genMode === 'spots';
+  const names = c.gen ? ['generator'] : CAROUSEL_ORDER.filter((n) => !(spots && n === 'generator'));
+  const list = names.map((n) => B.findIndex((b) => b.name === n)).filter((i) => i >= 0);
+  const target = c.target ? vm.structures.find((s) => s.id === c.target) : null;
+  const lit = c.pend >= 0 ? c.pend : target ? B.indexOf(target.def) : c.next;
+  const cw = 58, gap = 6, ch = 62;
+  const total = list.length * cw + (list.length - 1) * gap + 34;
+  const up = p.imageAngle + 90;
+  const ext = Math.abs(Math.cos(up * Math.PI / 180)) * total / 2 + Math.abs(Math.sin(up * Math.PI / 180)) * (ch / 2 + 22);
+  const dist = 70 + ext;
+  const cx = p.x + ldx(dist, up), cy = p.y + ldy(dist, up);
+  const x0 = cx - total / 2, y0 = cy - ch / 2;
+  ctx.save();
+  // the build key
+  ctx.fillStyle = c.flash ? UI_RED : colorOf(p.team);
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(x0, y0 + ch / 2 - 13, 26, 26, 5); else ctx.rect(x0, y0 + ch / 2 - 13, 26, 26);
+  ctx.fill();
+  text(ctx, keys[0], x0 + 13, y0 + ch / 2, 16, '#000', 'center', 'middle');
+  list.forEach((i, j) => {
+    const b = B[i], x = x0 + 34 + j * (cw + gap);
+    const free = target && target.def === b;
+    const cost = free ? 0 : p.costs?.[i] ?? b.cost;
+    const ok = p.res >= cost;
+    const on = i === lit;
+    ctx.globalAlpha = on ? 0.95 : 0.7;
+    ctx.fillStyle = on ? 'rgba(20,24,60,0.95)' : 'rgba(6,8,20,0.75)';
+    ctx.strokeStyle = on ? colorOf(p.team) : 'rgba(120,130,170,0.5)';
+    ctx.lineWidth = on ? 3 : 1;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(x, y0, cw, ch, 7); else ctx.rect(x, y0, cw, ch);
+    ctx.fill(); ctx.stroke();
+    ctx.globalAlpha = ok ? 1 : 0.35;
+    unit(ctx, b.sprite, p.team, x + cw / 2, y0 + 25, 0.45, 0.45, 0);
+    ctx.globalAlpha = 1;
+    text(ctx, free ? 'here' : String(cost), x + cw / 2, y0 + ch - 10, 13, free ? '#9cf' : ok ? '#fff' : UI_RED, 'center', 'middle');
+  });
+  let line = '';
+  if (c.downKind === 'wreck') line = 'wrecking the enemy building…';
+  else if (c.downKind === 'demolish') line = 'taking your building down (no refund)…';
+  else if (c.downKind === 'cancel') line = 'dropping the change…';
+  else if (c.foe) line = 'enemy building: hold ↓ to wreck it';
+  else if (c.pend >= 0) line = target ? `step off: change to ${short(B[c.pend])} for ${c.cost} · ${keys[0]} / ↑↓ other · hold ↓ drop` : `step off: build for ${c.cost} · ${keys[0]} / ↑↓ change · hold ↓ drop`;
+  else if (target) line = `${keys[0]}: change it (full price) · hold ↓: take it down`;
+  else if (c.next < 0) line = 'not enough energy';
+  else line = `${keys[0]}: build ${short(B[c.next])} · hold ${keys[0]} + run: build along the way`;
+  text(ctx, line, cx, y0 + ch + 14, 13, c.downKind === 'wreck' || c.foe ? '#ff8a8a' : '#ffd21e', 'center', 'middle');
+  ctx.restore();
+}
+
 /** the key letters for build option A / B (A = shoot key, B = jump key) */
 export const TREE_KEYS = { online: ['X', 'Z'], p1: ['F', 'G'], p2: ['L', 'K'] };
 
@@ -800,7 +935,9 @@ function drawDashboard(ctx, vm) {
     text(ctx, String(Math.round(p.resMax)), h.maxR, 857, 18, '#fff', h.alignM);
     text(ctx, (p.resRate >= 0 ? '+' : '') + p.resRate.toFixed(1), h.maxR, 936, 18, '#fff', h.alignM);
     text(ctx, String(p.planets), p.team === 1 ? 894 : 1002, 6, 30, colorOf(p.team), p.team === 1 ? 'right' : 'left');
-    if (vm.cfg.game.buildMode !== 'tree') drawSprite(ctx, 'spr_select_circle', 0, h.sel, 795 + (p.selected - 1) * 46, h.flip, 1);
+    const bm = vm.cfg.game.buildMode;
+    const selRow = bm === 'carousel' ? (p.car ? p.car.sel : -1) : p.selected - 1;
+    if (bm !== 'tree' && selRow >= 0) drawSprite(ctx, 'spr_select_circle', 0, h.sel, 795 + selRow * 46, h.flip, 1);
     drawSprite(ctx, 'spr_prod', p.prodState, h.prod, 994);
     drawMessage(ctx, p.team, h.info, 690);
     if (p.ship) text(ctx, `${p.ship.name.replace('_', ' ').toUpperCase()}  HP ${Math.ceil(p.ship.hp)}`, h.info, 740, 18, colorOf(p.team), 'center', 'middle');
@@ -937,6 +1074,13 @@ function keyActions(vm, mine) {
     };
     return { up: 'jump', down: t && t[5] ? `sell this building (+${t[4]})` : none, left: 'walk left', right: 'walk right',
       x: opt(0), z: opt(1) };
+  }
+  if (mine.state === 'on_planet' && vm.cfg.game.buildMode === 'carousel') {
+    const c = mine.car;
+    const tgt = c && c.target ? vm.structures.find((s) => s.id === c.target) : null;
+    const x = !c || !c.at ? none : c.pend >= 0 ? 'next building here' : tgt ? 'change this building' : c.next >= 0 ? `build ${short(B[c.next])} (${c.cost})` : 'build — need more energy';
+    const down = !c || !c.at ? 'previous building' : c.foe ? 'hold: wreck enemy building' : c.pend >= 0 ? 'previous · hold: drop the change' : tgt ? 'previous · hold: take it down' : 'previous building';
+    return { up: 'next building', down, left: 'walk left', right: 'walk right', x, z: 'jump' };
   }
   if (mine.state === 'on_planet') {
     const cur = B[mine.selected - 1];
@@ -1162,7 +1306,8 @@ export function renderOnline(ctx, vm, me, extra = {}) {
   order.forEach((menu, row) => {
     const i = menu - 1, b = vm.cfg.buildings[i];
     const y = menuTop + row * (rowH + 4);
-    const sel = vm.cfg.game.buildMode === 'tree' ? !!mine.tree && (mine.tree[0] === i || mine.tree[1] === i) : mine.selected === menu;
+    const bm = vm.cfg.game.buildMode;
+    const sel = bm === 'tree' ? !!mine.tree && (mine.tree[0] === i || mine.tree[1] === i) : bm === 'carousel' ? !!mine.car && mine.car.sel === i : mine.selected === menu;
     const cost = mine.costs?.[i] ?? b.cost; // generators get dearer the more you own
     const afford = mine.res >= cost;
     const cnt = mine.counts?.[i];

@@ -10,7 +10,7 @@ import { renderCouch, renderOnline, renderSpectator, spectatorMinimapRect, drawB
 import { fromWorld } from './viewmodel.js';
 import { unlockAudio, play, toggleMute, alertTone } from './audio.js';
 import { NetClient, defaultServerUrl, normalizeServer } from './net.js';
-import { loadOverrides, saveOverrides, countChanged, currentConfig } from './params.js';
+import { loadOverrides, saveOverrides, countChanged, currentConfig, setOf, BUILD_LABELS, GEN_LABELS } from './params.js';
 import { applyConfig } from '../sim/data.js';
 import { spec, initSpectator, toggleSpectator, resetSpectator, setSpectatorMap, panScreen, spectatorView } from './spectator.js';
 
@@ -201,9 +201,35 @@ function openWin(from) {
   /** @type {any} */ ($('win-pp')).value = String(Math.round(w.pp * 1000) / 10);
   /** @type {any} */ ($('win-min')).value = String(w.min);
   $('win-classic').textContent = String(w.classic);
+  const ov = loadOverrides();
+  /** @type {any} */ ($('set-build')).value = ov.buildMode === 'tree' || ov.buildMode === 'carousel' ? ov.buildMode : 'classic';
+  /** @type {any} */ ($('set-gen')).value = ov.genMode === 'spots' ? 'spots' : 'everywhere';
+  refreshSetRows();
   refreshWinRows();
   refreshOnlineUi();
 }
+const SET_NOTES = {
+  classic: 'Choose a building with ↑ / ↓ (or hold build to turn the wheel), press build to build it.',
+  carousel: 'On an empty spot the build button puts your current building there; press again to change it (eye → dog → tower → bird → abomination). It is paid when you step off; a change costs the full new price. ↑ / ↓ change it too, hold ↓ to take your building down — or to wreck an enemy one. Hold build while running to build on every spot you pass.',
+  tree: 'Two buttons build a power station or an eye factory, and upgrade your buildings (tower / abomination, dog / bird); ↑ jumps, ↓ sells. Space shows the tree. Generators go anywhere in this mode.',
+  everywhere: 'Generators can go on any spot (they get dearer with each one).',
+  spots: 'Every planet has a few generator spots side by side (marked): generators only go there and nothing else does. A planet works for you — and is yours — only with one of your generators on it. Generators are stronger and tougher in this mode (its own parameter set).',
+};
+function refreshSetRows() {
+  const b = /** @type {any} */ ($('set-build')).value, gsel = /** @type {any} */ ($('set-gen'));
+  gsel.disabled = b === 'tree';
+  if (b === 'tree') gsel.value = 'everywhere';
+  $('set-note').textContent = `${SET_NOTES[b]} ${b === 'tree' ? '' : SET_NOTES[gsel.value]}`;
+}
+$('set-build').addEventListener('change', refreshSetRows);
+$('set-gen').addEventListener('change', refreshSetRows);
+/** "One button · generator spots" (what the game setup card is set to) */
+function setupSummary() {
+  const ov = loadOverrides();
+  const b = ov.buildMode === 'tree' || ov.buildMode === 'carousel' ? ov.buildMode : 'classic';
+  return b === 'tree' ? BUILD_LABELS.tree : `${BUILD_LABELS[b]} · ${GEN_LABELS[ov.genMode === 'spots' ? 'spots' : 'everywhere']}`;
+}
+
 function refreshWinRows() {
   const share = /** @type {any} */ ($('win-share')).checked, time = /** @type {any} */ ($('win-time')).checked;
   $('win-share-row').classList.toggle('off', !share);
@@ -225,9 +251,14 @@ function saveWin() {
     timeLimitMinutes: num('win-min', GAME.timeLimitMinutes, 0.5),
   };
   const ov = loadOverrides();
-  const set = ov.buildMode === 'tree' ? (ov.tree ||= {}) : ov; // the parameter set of the chosen build mode
-  set.game ||= {};
-  for (const k of WIN_KEYS) { if (vals[k] === GAME[k]) delete set.game[k]; else set.game[k] = vals[k]; }
+  ov.buildMode = /** @type {any} */ ($('set-build')).value;
+  ov.genMode = ov.buildMode === 'tree' ? 'everywhere' : /** @type {any} */ ($('set-gen')).value;
+  // the win conditions are the same in every parameter set
+  for (const kind of ['everywhere', 'spots', 'tree']) {
+    const set = setOf(ov, kind);
+    set.game ||= {};
+    for (const k of WIN_KEYS) { if (vals[k] === GAME[k]) delete set.game[k]; else set.game[k] = vals[k]; }
+  }
   saveOverrides(ov);
 }
 // at least one condition stays on: unticking the last one ticks the other
@@ -242,7 +273,8 @@ $('btn-win-done').onclick = () => {
 };
 $('btn-win-reset').onclick = () => {
   const ov = loadOverrides();
-  for (const k of WIN_KEYS) if (ov.game) delete ov.game[k];
+  for (const kind of ['everywhere', 'spots', 'tree']) { const set = setOf(ov, kind); for (const k of WIN_KEYS) if (set.game) delete set.game[k]; }
+  delete ov.buildMode; delete ov.genMode;
   saveOverrides(ov);
   openWin(winFrom);
 };
@@ -301,7 +333,8 @@ function refreshOnlineUi() {
   });
   const isHost = r.host === net.id;
   $('ai-row').classList.toggle('hidden', !isHost || r.players.length >= 8);
-  $('win-note').innerHTML = isHost ? `Win: ${winSummary()} — <a href="#" id="win-link">change</a>` : '';
+  $('win-note').innerHTML = isHost ? `<b>${setupSummary()}</b> · win: ${winSummary()} — <a href="#" id="win-link">change</a>`
+    : r.setup ? `<b>${r.setup}</b>` : '';
   if (isHost) $('win-link').onclick = (e) => { e.preventDefault(); openWin('online'); };
   const nChanged = countChanged();
   $('params-note').innerHTML = isHost
@@ -380,6 +413,11 @@ function update() {
   } else if (scene === 'pause') {
     if (paramsOpen) { /* the parameters overlay is open */ }
     else if (keyPressed('KeyO') || keyPressed('Digit4')) openParams('couch');
+    else if (keyPressed('KeyC') && world && world.cfg.game.buildMode !== 'tree') {
+      // switch between the classic menu and the one-button build for the rest of this match
+      world.cfg.game.buildMode = world.cfg.game.buildMode === 'carousel' ? 'classic' : 'carousel';
+      localNotice = { text: `Building: ${BUILD_LABELS[world.cfg.game.buildMode]}`, at: performance.now() };
+    }
     else if (keyPressed('Escape') || keyPressed('KeyP') || padPressedAny([9, 0])) scene = 'couch';
     else if (keyPressed('KeyR') || padPressedAny([3])) newCouchGame();
     else if (keyPressed('KeyQ') || padPressedAny([1])) scene = 'title';
@@ -400,6 +438,10 @@ function update() {
         if (keyPressed(k)) { net.send({ t: 'addAI', level }); onlineMenu = false; }
       }
       if (keyPressed('KeyO')) openParams('online');
+      else if (keyPressed('KeyC') && net.cfg && net.cfg.game.buildMode !== 'tree') {
+        net.send({ t: 'build', method: net.cfg.game.buildMode === 'carousel' ? 'classic' : 'carousel' });
+        onlineMenu = false;
+      }
       else if (keyPressed('KeyR')) { net.send({ t: 'restart', params: loadOverrides() }); onlineMenu = false; }
     }
     if (onlineMenu && !paramsOpen && (keyPressed('KeyQ') || padPressedAny([1]))) {
@@ -440,7 +482,7 @@ function drawBackdrop() {
 const menuItems = [
   { label: 'COUCH  ·  2 players, one screen', y: 580 },
   { label: 'ONLINE  ·  2–8 players, AI players', y: 640 },
-  { label: 'WIN CONDITIONS', y: 700 },
+  { label: 'GAME SETUP', y: 700 },
   { label: 'PARAMETERS', y: 760 },
 ];
 
@@ -455,7 +497,7 @@ function drawTitle() {
   menuItems.forEach((m, i) => {
     const sel = i === menuIndex;
     if (sel) { ctx.fillStyle = 'rgba(80,110,255,0.25)'; ctx.fillRect(260, m.y - 28, 1400, 56); }
-    const label = i === 2 ? `${m.label}  ·  ${winTitle}` : m.label;
+    const label = i === 2 ? `${m.label}  ·  ${setupSummary()}` : m.label;
     drawText(ctx, (sel ? '▶ ' : '  ') + label, 960, m.y, i === 2 ? 30 : 36, sel ? '#fff' : '#889', 'center', 'middle');
   });
   drawText(ctx, 'P1: WASD · Space jump · F build/shoot      P2: arrows · K jump · L build/shoot', 960, 842, 22, '#ccc', 'center', 'middle');
@@ -487,6 +529,8 @@ function drawPause() {
   drawText(ctx, 'PAUSED', 960, 380, 90, '#fff', 'center', 'middle');
   drawText(ctx, 'Esc / Start  resume     R / Y  restart     Q / B  quit to title     Tab  spectator view', 960, 500, 28, '#ccc', 'center', 'middle');
   drawText(ctx, 'O  change parameters (for this match)', 960, 550, 26, '#ffd21e', 'center', 'middle');
+  const bm = world?.cfg.game.buildMode;
+  if (bm && bm !== 'tree') drawText(ctx, `C  switch building to ${bm === 'carousel' ? BUILD_LABELS.classic : BUILD_LABELS.carousel} (now: ${BUILD_LABELS[bm]})`, 960, 600, 24, '#9cf', 'center', 'middle');
 }
 
 /** @param {number} winner @param {Record<number, any>} stats @param {number} frame @param {Record<number,string>} [names] */
@@ -562,6 +606,8 @@ function draw() {
       if (net.room?.host === net.id) {
         drawText(ctx, 'Add an AI player now (the map grows):  1 easy   2 medium   3 hard', 960, 640, 26, '#ffd21e', 'center', 'middle');
         drawText(ctx, 'O  change parameters (for everyone, right away)     R  restart with these players', 960, 740, 26, '#ffd21e', 'center', 'middle');
+        const bm = net.cfg?.game?.buildMode;
+        if (bm && bm !== 'tree') drawText(ctx, `C  switch building to ${bm === 'carousel' ? BUILD_LABELS.classic : BUILD_LABELS.carousel} for everyone (now: ${BUILD_LABELS[bm]})`, 960, 790, 24, '#9cf', 'center', 'middle');
       } else drawText(ctx, 'The host can change parameters or restart the match from this menu', 960, 740, 20, '#888', 'center', 'middle');
       drawText(ctx, `Invite more players with room code ${net.room?.code || ''} — they can join while the match runs`, 960, 690, 20, '#9cf', 'center', 'middle');
     }

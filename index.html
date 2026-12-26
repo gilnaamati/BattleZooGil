@@ -49,6 +49,9 @@
     .winrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 15px; margin: 6px 0 0 30px; color: #bcd; }
     .winrow input { width: 76px; font-size: 16px; padding: 4px 6px; text-align: center; }
     .winrow.off { opacity: .35; }
+    .setrow { margin-left: 0; font-size: 16px; }
+    .setrow b { width: 110px; color: #fff; }
+    .setrow select { font: 15px "Courier New", monospace; background: #1d2c6b; color: #fff; border: 1px solid #4a64c8; border-radius: 6px; padding: 5px; max-width: 560px; }
     #params-ov { position: fixed; inset: 0; display: none; flex-direction: column; z-index: 6; background: rgba(0,0,0,.75); }
     #params-ov.show { display: flex; }
     #params-ov .bar { display: flex; gap: 12px; align-items: center; padding: 10px 16px; background: #0a0d26; border-bottom: 2px solid #3a4a8a; color: #ccd; }
@@ -113,7 +116,16 @@
     </div>
 
     <div class="card hidden" id="card-win">
-      <h2>WIN CONDITIONS</h2>
+      <h2>GAME SETUP</h2>
+      <div class="winrow setrow"><b>Building</b><select id="set-build">
+        <option value="classic">Classic menu — choose from six, then build</option>
+        <option value="carousel">One button — press again on the spot to change it</option>
+        <option value="tree">Build tree — two buttons, upgrade buildings</option></select></div>
+      <div class="winrow setrow"><b>Generators</b><select id="set-gen">
+        <option value="everywhere">Anywhere — on any building spot</option>
+        <option value="spots">Generator spots — only there; planets need one</option></select></div>
+      <div class="hint" id="set-note"></div>
+      <h2 style="margin-top:22px">WIN CONDITIONS</h2>
       <label class="chk"><input type="checkbox" id="win-share"> Hold a share of the planets</label>
       <div class="winrow" id="win-share-row">hold <input type="number" id="win-pct" min="1" max="100" step="1"> % of all planets
         with 2 players, <input type="number" id="win-pp" min="0" max="50" step="1"> % less for each extra player,

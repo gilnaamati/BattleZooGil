@@ -20,6 +20,7 @@ export class Structure {
     this.x = x; this.y = y;
     this.hp = def.hp;
     this.active = true;
+    this.powered = true; // needGenerator: a generator of my side stands on this planet (World.updatePower)
     this.prodFactor = 1;
     this.clock = 0; // own production clock 0..1 (factories: next ship, towers: next shot), starts when built
     this.paid = 0; // energy paid for it, including the buildings it was upgraded from (build-tree mode: sell for half)
@@ -40,6 +41,7 @@ export class Structure {
     const d = this.def;
     // Spawning / firing is driven by the team-wide production clock (World.tickProduction).
     if (d.isGun) {
+      if (!this.powered) { this.shootFlag = false; this.tar = null; return; }
       if (--this.targetTimer <= 0) {
         this.targetTimer = this.g.hitTestInterval;
         this.shootFlag = false;

@@ -1,7 +1,7 @@
 // @ts-check
 // Online client: WebSocket connection, lobby state, and snapshot interpolation into a ViewModel.
 import { makeConfig, ONLINE_MENU_ORDER } from '../sim/data.js';
-import { SHIP_TYPES, BULLET_TYPES, ANIMS, STATES, packInput } from '../net/protocol.js';
+import { SHIP_TYPES, BULLET_TYPES, ANIMS, STATES, packInput, decodeCar } from '../net/protocol.js';
 import { placeNebulaCircles } from '../sim/nebula.js';
 
 /** @typedef {import('./viewmodel.js').ViewModel} ViewModel */
@@ -129,8 +129,9 @@ export class NetClient {
         if (!m.code) { this.init = null; }
         break;
       case 'cfg': // the host changed the parameters during the match
+        const was = this.cfg?.game?.buildMode;
         this.cfg = m.cfg;
-        this.notice = { text: 'The host changed the parameters', at: performance.now() };
+        this.notice = { text: was && was !== m.cfg.game.buildMode ? `Building: ${m.cfg.game.buildMode === 'carousel' ? 'one button' : 'classic menu'}` : 'The host changed the parameters', at: performance.now() };
         break;
       case 'start':
         this.matchId = (this.matchId || 0) + 1; // a restart arrives as a new start while we're already playing
@@ -158,9 +159,10 @@ export class NetClient {
       galaxy: !!m.gx, nebulae: (m.nb || []).map(([d, a0, r, id]) => ({ d, a0, r, id, x: 0, y: 0 })),
       sides: m.sd || {}, shared: !!m.se };
     const old = new Map((this.planetsStatic || []).map((p) => [p.id, p]));
-    this.planetsStatic = m.planets.map(([id, x, y, size, frame, angle]) => {
+    this.planetsStatic = m.planets.map(([id, x, y, size, frame, angle, maxBuilding, genStart, genCount]) => {
       const o = old.get(id);
-      return o ? Object.assign(o, { size, frame }) : { id, x, y, size, frame, angle, team: 0 };
+      const gen = { maxBuilding: maxBuilding || 0, genStart: genStart || 0, genCount: genCount ?? -1 };
+      return o ? Object.assign(o, { size, frame }, gen) : { id, x, y, size, frame, angle, team: 0, ...gen };
     });
   }
 
@@ -227,7 +229,7 @@ export class NetClient {
         ship: shipRow ? { name: SHIP_TYPES[shipRow[1]], hp: shipRow[6] } : null,
         counts: q[0] === this.team ? (b.ck || []).map((c) => ({ n: c[0], ships: c[1] })) : undefined,
         costs: q[0] === this.team && b.co ? b.co : undefined,
-        jetpack: q[18] ?? -1, callShip: q[19] || 0, jetAim: q[20] ?? -1, hold: q[22] ? q[21] / 100 : null, holdKind: q[22] === 1 ? 'build' : q[22] === 2 ? 'scroll' : '', tree: q[23] || null,
+        jetpack: q[18] ?? -1, callShip: q[19] || 0, jetAim: q[20] ?? -1, hold: q[22] ? q[21] / 100 : null, holdKind: q[22] === 1 ? 'build' : q[22] === 2 ? 'scroll' : '', tree: q[23] || null, car: decodeCar(q[24]),
       };
     });
     const ships = [];
@@ -247,7 +249,7 @@ export class NetClient {
       const o = stA.get(q[0]);
       const c0 = o ? o[9] : q[9], c1 = q[9] ?? 0; // production clock: interpolate, but jump when it wraps around
       return { id: q[0], def: cfg.buildings[q[1]], team: q[2], x: q[3], y: q[4], angle: q[5], hp: q[6],
-        active: !!q[7], gunDir: q[8], clock: (c1 >= c0 ? lerp(c0, c1, t) : c1) / 100, prodFactor: q[10] ? 2 : 1 };
+        active: !!q[7], gunDir: q[8], clock: (c1 >= c0 ? lerp(c0, c1, t) : c1) / 100, prodFactor: q[10] ? 2 : 1, powered: !q[11] };
     });
     // planets drift and spin: interpolate their positions too
     this.planetsStatic.forEach((p, i) => {

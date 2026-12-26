@@ -1,6 +1,6 @@
 // @ts-check
 // Port of obj_man_2 (the bunny pilot) + player_controls / count_res / add_res / build_structure.
-import { COUCH_MENU_ORDER, BUILD_TREE } from './data.js';
+import { COUCH_MENU_ORDER, BUILD_TREE, CAROUSEL_ORDER } from './data.js';
 import { ldx, ldy, pdir, pdist, compareAngles } from './gm.js';
 
 /** @typedef {import('./world.js').World} World */
@@ -56,6 +56,18 @@ export class Pilot {
     this.upFromJump = false; // build-tree mode: Up was the jump; it calls ships only after a fresh press
     /** @type {any} build-tree mode: what the two build buttons would do here (see treeOptions) */
     this.treeOpt = null;
+    // one-button build (buildMode 'carousel')
+    this.carSel = 'eye_factory'; // the building the next empty spot gets (the last one built; Up / Down change it)
+    /** @type {{planet:Planet, k:number, def:any, target:any}|null} unfinished build or change on the spot I stand on */
+    this.pend = null;
+    this.downFrames = 0; // Down held on a planet (tap = previous building, hold = demolish / wreck)
+    this.downDone = false; // this Down hold already did its thing
+    this.downShown = 0; // demolish / wreck progress 0..1 for drawing
+    this.downKind = ''; // 'demolish' | 'cancel' | 'wreck'
+    this.autoBuild = false; // build held since a press on the ground: empty spots you walk onto get built
+    this.cantAfford = 0; // frame of the last press that nothing affordable answered (for a red flash)
+    /** @type {any} for drawing and the protocol: the spot I'm at and what the buttons would do there */
+    this.carousel = null;
     /** @type {Ship|null} null = not on a ship (legacy: my_ship = self) */
     this.ship = null;
     this.selected = 1; // building menu 1..6
@@ -91,6 +103,15 @@ export class Pilot {
   }
 
   get building() { return this.cfg.buildings[this.selected - 1]; }
+
+  /** classic menu: what the build button builds here (on a generator spot always a generator) */
+  buildDef(/** @type {World} */ world) {
+    if (world.cfg.game.genMode === 'spots') {
+      const s = this.buildSlot();
+      if (s && s.planet.isGenSlot(s.planet.slotAt(s.angle))) return world.cfg.buildings.find((b) => b.name === 'generator') || this.building;
+    }
+    return this.building;
+  }
 
   /** Translate raw input (incl. analog stick) into the legacy up/down/left/right flags. */
   readControls(world, /** @type {PlayerInput} */ raw) {
@@ -215,12 +236,15 @@ export class Pilot {
     const ord = this.menuOrder, nOrd = ord.length;
     const move = (dir) => { const i = ord.indexOf(this.selected); this.selected = ord[(i + dir + nOrd) % nOrd]; };
     const onGround = this.state === 'on_planet' && !this.ship;
-    if (onGround && !tree) {
+    const carousel = this.g.buildMode === 'carousel';
+    if (carousel) this.carouselStep(world, c, onGround);
+    else { if (this.pend) this.pend = null; this.carousel = null; this.downShown = 0; }
+    if (onGround && !tree && !carousel) {
       // the menu is drawn top-to-bottom, so down = next item (clockwise on the wheel); both directions wrap around
       if (!this.g.buildHoldWheel) {
         if (this.pressed.down) move(1);
         if (this.pressed.up) move(-1);
-        if (this.pressed.shoot && this.canBuild(world)) world.buildStructure(this, this.building);
+        if (this.pressed.shoot && this.canBuild(world)) world.buildStructure(this, this.buildDef(world));
       } else if (!this.holding) {
         if (this.pressed.shoot) { this.holding = 'build'; this.holdFrames = 0; this.holdDir = 1; this.holdMoved = 0; }
         else if (this.pressed.down || this.pressed.up) {
@@ -238,7 +262,7 @@ export class Pilot {
       else if (held) {
         if (++this.holdFrames % step === 0) { move(this.holdDir); this.holdMoved++; }
       } else {
-        if (this.holding === 'build') { if (this.canBuild(world)) world.buildStructure(this, this.building); }
+        if (this.holding === 'build') { if (this.canBuild(world)) world.buildStructure(this, this.buildDef(world)); }
         else if (this.holdMoved === 0) move(this.holdDir); // a tap: one building on
         this.holding = false;
       }
@@ -324,13 +348,131 @@ export class Pilot {
     }
   }
 
+  /**
+   * One-button build (buildMode 'carousel'). The build button on an empty spot puts the current building there
+   * (`carSel`, the last one built); pressed again on the same spot it changes into the next one, round and round,
+   * skipping what I can't afford. Up / Down do the same forwards / backwards (and change `carSel` anywhere). Pressed
+   * on my own building it starts changing that. Nothing is paid and nothing works until I step off the spot: then
+   * the full price of the new building is paid (no refunds) — or, if I can't pay it any more, it goes back to what
+   * was there. Holding build while running builds on every empty spot I reach. Holding Down: my building comes
+   * down after demolishSeconds (an unfinished change is dropped instead); at an enemy building it loses
+   * pilotWreckRate health per second.
+   */
+  carouselStep(/** @type {World} */ world, c, onGround) {
+    const g = this.g, B = world.cfg.buildings;
+    const spots = g.genMode === 'spots';
+    const slot = onGround ? this.buildSlot() : null;
+    const k = slot ? slot.planet.slotAt(slot.angle) : -1;
+    // stepped off the spot (or left the ground): the change is done
+    if (this.pend && (!slot || slot.planet !== this.pend.planet || k !== this.pend.k)) this.finishPend(world);
+    const here = slot ? world.structureAtSlot(slot.planet, k) : null;
+    const mine = here && here.team === this.team ? here : null;
+    const foe = here && here.team !== this.team && !(here.team > 0 && world.allied(here.team, this.team)) ? here : null;
+    const genSlot = !!slot && spots && slot.planet.isGenSlot(k);
+    // the building types this spot can be
+    const names = genSlot ? ['generator'] : CAROUSEL_ORDER.filter((n) => !(spots && n === 'generator'));
+    const defs = names.map((n) => B.find((b) => b.name === n)).filter(Boolean);
+    const free = (d) => (this.pend?.target || mine) && d === (this.pend?.target || mine).def; // back to what's there: costs nothing
+    const ok = (d) => free(d) || this.res >= world.costOf(this.team, d);
+    /** the next type after `from` (in direction dir) I can afford; `from` itself only if `incl` */
+    const pick = (list, from, dir, incl) => {
+      const n = list.length;
+      let i = list.indexOf(from);
+      if (i < 0) { i = 0; incl = true; }
+      for (let j = incl ? 0 : 1; j <= n; j++) {
+        const d = list[(((i + dir * j) % n) + n) % n];
+        if (d && ok(d)) return d;
+      }
+      return null;
+    };
+    const normal = CAROUSEL_ORDER.filter((n) => !(spots && n === 'generator')).map((n) => B.find((b) => b.name === n)).filter(Boolean);
+    const cur = B.find((b) => b.name === this.carSel) || normal[0];
+    const empty = !!slot && !here;
+    const start = (def, target) => { if (def) this.pend = { planet: slot.planet, k, def, target }; else this.cantAfford = world.frame; };
+    // change what's on this spot (an unfinished one, or start changing my building); elsewhere just the current one
+    const turn = (dir) => {
+      if (this.pend) { const d = pick(defs, this.pend.def, dir, false); if (d) this.pend.def = d; }
+      else if (mine) { const d = pick(defs, mine.def, dir, false); if (d && d !== mine.def) start(d, mine); }
+      // the current building follows what I pick (generator spots don't change it)
+      if (this.pend) { if (normal.includes(this.pend.def)) this.carSel = this.pend.def.name; }
+      else if (!mine) { const d = pick(normal, cur, dir, false); if (d) this.carSel = d.name; }
+    };
+
+    if (onGround && slot) {
+      if (this.pressed.shoot) {
+        this.autoBuild = true;
+        if (this.pend) turn(1);
+        else if (mine) turn(1);
+        else if (empty) start(genSlot ? pick(defs, defs[0], 1, true) : pick(normal, cur, 1, true), null);
+      } else if (c.shoot && this.autoBuild && empty && !this.pend) {
+        if (genSlot) start(pick(defs, defs[0], 1, true), null); // running with build held
+        else { const d = pick(normal, cur, 1, true); if (d) start(d, null); }
+      }
+      if (this.pressed.up) turn(1);
+    }
+    if (!c.shoot) this.autoBuild = false;
+
+    // Down: a tap goes back one; held it demolishes / drops / wrecks
+    this.downShown = 0; this.downKind = '';
+    if (onGround && slot && c.down) {
+      this.downFrames++;
+      const tap = Math.max(1, Math.round(g.carouselTapSeconds * 60));
+      if (!this.downDone) {
+        if (foe) {
+          this.downKind = 'wreck';
+          foe.hp -= g.pilotWreckRate / 60;
+          this.downShown = 1 - Math.max(0, foe.hp) / foe.def.hp;
+          if (foe.hp <= 0) this.downDone = true; // its end step blows it up
+        } else if ((this.pend || mine) && this.downFrames > tap) {
+          const need = Math.max(1, Math.round(g.demolishSeconds * 60));
+          this.downKind = this.pend ? 'cancel' : 'demolish';
+          this.downShown = Math.min(1, (this.downFrames - tap) / need);
+          if (this.downFrames - tap >= need) {
+            if (this.pend) this.pend = null; else if (mine) world.demolish(mine);
+            this.downDone = true;
+          }
+        }
+      }
+    } else {
+      const tap = Math.max(1, Math.round(g.carouselTapSeconds * 60));
+      if (this.downFrames > 0 && this.downFrames <= tap && !this.downDone && onGround) turn(-1);
+      this.downFrames = 0; this.downDone = false;
+    }
+
+    // for drawing / the protocol
+    if (slot) {
+      const a = slot.angle;
+      const cur2 = B.find((b) => b.name === this.carSel) || normal[0];
+      const show = this.pend ? this.pend.def : mine ? null : empty ? (genSlot ? pick(defs, defs[0], 1, true) : pick(normal, cur2, 1, true)) : null;
+      this.carousel = { x: slot.x, y: slot.y, angle: a, k, gen: genSlot, pend: this.pend, target: this.pend ? this.pend.target : mine,
+        next: show, foe: !!foe, cost: this.pend ? (free(this.pend.def) ? 0 : world.costOf(this.team, this.pend.def)) : show ? world.costOf(this.team, show) : 0 };
+    } else this.carousel = null;
+  }
+
+  /** stepped off the spot: pay for the unfinished building / change, or drop it if I can't any more */
+  finishPend(/** @type {World} */ world) {
+    const o = this.pend;
+    this.pend = null;
+    if (!o) return;
+    const { planet, k, def, target } = o;
+    if (target) { if (target.dead || def === target.def) return; }
+    else if (world.structureAtSlot(planet, k) || !world.slotAllows(planet, k, def)) return; // somebody built there meanwhile
+    const cost = world.costOf(this.team, def);
+    if (this.res < cost) {
+      world.emit({ type: 'message', team: this.team, text: target ? 'NOT ENOUGH ENERGY — CHANGE UNDONE' : 'NOT ENOUGH ENERGY — NOT BUILT', color: 'red' });
+      return;
+    }
+    this.res -= cost;
+    if (target) world.replaceStructure(target, def, cost);
+    else world.placeAt(this.team, def, planet, k, cost);
+  }
+
   /** Slot on the current planet where a building would go. */
   buildSlot() {
     const p = this.pusher;
     if (!p) return null;
     // slots are fixed on the planet's surface, so they turn with the planet
-    const rel = pdir(p.x, p.y, this.x, this.y) - p.angle;
-    const ang = p.angle + Math.round(rel / p.buildingArc) * p.buildingArc;
+    const ang = p.angle + p.slotAt(pdir(p.x, p.y, this.x, this.y)) * p.buildingArc;
     return { planet: p, angle: ang, x: p.x + ldx(p.size / 2, ang), y: p.y + ldy(p.size / 2, ang) };
   }
 
@@ -360,7 +502,10 @@ export class Pilot {
   /** dig_legal_check */
   canBuild(world) {
     if (this.state !== 'on_planet' || !this.pusher || this.ship) return false;
-    if (this.res < world.costOf(this.team, this.building)) return false;
+    const def = this.buildDef(world);
+    if (this.res < world.costOf(this.team, def)) return false;
+    const slot = this.buildSlot();
+    if (slot && !world.slotAllows(slot.planet, slot.planet.slotAt(slot.angle), def)) return false;
     for (const s of world.structures) {
       if (pdist(this.x, this.y, s.x, s.y) <= this.g.structureRadius) return false;
     }
@@ -458,7 +603,8 @@ export class Pilot {
     const mine = this.pool ? world.structures.filter((s) => s.team > 0 && world.allied(s.team, this.team)) : world.structures.filter((s) => s.team === this.team);
     if (true) {
       let supply = 0, usage = 0;
-      for (const s of mine) { if (s.def.name === 'generator') supply += s.def.supply; else usage += s.def.supply; }
+      // buildings switched off for want of a generator on their planet cost nothing
+      for (const s of mine) { if (s.def.name === 'generator') supply += s.def.supply; else if (s.powered) usage += s.def.supply; }
       this.resSupply = supply; this.resUsage = usage;
       const was = this.prodState;
       if (mine.length) {
@@ -476,7 +622,7 @@ export class Pilot {
       }
     }
     for (const s of mine) {
-      s.active = this.prodState !== 2 || (s.def.isGun && this.g.towersIgnoreProduction);
+      s.active = s.powered && (this.prodState !== 2 || (s.def.isGun && this.g.towersIgnoreProduction));
       s.prodFactor = this.prodFactor;
       if (s.team !== this.team) continue; // income: only my own buildings (allies add theirs to the pool)
       if (s.def.name === 'generator') rate += s.def.supply;

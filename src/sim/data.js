@@ -114,7 +114,17 @@ export const GAME = {
   buildWheelRadius: 128, // build wheel: radius of the ring of buildings around your pilot (px)
   powerWheelRadius: 215, // build wheel: radius of the power + energy gauge around it (px)
   buildWheelPointer: 2, // the build wheel's pointer sits at this hour on a clock (3 = right, 12 = top)
-  buildMode: 'classic', // 'classic' = choose from the six (menu / wheel) | 'tree' = two buttons, upgrade buildings (set by the mode switch on the parameters page)
+  buildMode: 'classic', // set on the game setup card: 'classic' = choose from the six (menu / wheel) | 'carousel' = one button: press again on the spot to change what it becomes | 'tree' = two buttons, upgrade buildings
+  genMode: 'everywhere', // set on the game setup card (not during a match): 'everywhere' = generators on any spot | 'spots' = only on each planet's generator spots (its own parameter set)
+  // ---- generator spots (genMode 'spots')
+  genSpotShare: 0.2, // about this share of a planet's spots are generator spots (in one row), bigger planets more
+  genSpotsMax: 7, // at most this many generator spots on a planet …
+  genSpotsGiantMax: 10, // … or this many on a giant planet
+  needGenerator: false, // a planet only works for you (and is only yours) with one of your (or an ally's) generators on it
+  // ---- one-button build (buildMode 'carousel')
+  carouselTapSeconds: 0.3, // Down released sooner than this = a tap (previous building); held longer = demolish / wreck
+  demolishSeconds: 2, // hold Down this long on your own building to take it down (or to drop an unfinished change)
+  pilotWreckRate: 200, // holding Down at an enemy building takes this much of its health per second
   buildHoldWheel: true, // hold build to turn the wheel, release to build what's selected (off = pressing builds at once)
   buildHoldStepSeconds: 0.45, // while build is held: seconds for the pointer to reach the next building
   energyBarTop: 200, // online HUD: energy at the top of the building menu (one scale for all energy bars)
@@ -330,6 +340,9 @@ export function aiStylesFor(cfg, players) {
  * Build-tree mode: on an empty spot the two build buttons make the two roots; standing on your own building they
  * upgrade it to one of its two children. Names are building names.
  */
+/** one-button build: the order a spot cycles through (generators only where they may be built) */
+export const CAROUSEL_ORDER = ['generator', 'eye_factory', 'dog_factory', 'turret', 'bird_factory', 'octo_factory'];
+
 export const BUILD_TREE = {
   root: ['generator', 'eye_factory'],
   generator: ['turret', 'octo_factory'],
@@ -356,8 +369,24 @@ export const TREE_DEFAULTS = {
 };
 
 /**
- * @param {any} overrides classic overrides; with overrides.buildMode = 'tree' the tree-mode set (overrides.tree) is
- *   used instead, on top of TREE_DEFAULTS
+ * Generator-spot mode has its own parameter set too: generators can only go on a planet's generator spots (a few,
+ * side by side), so each one gives much more; they are tougher (2000 health), don't get dearer, and a planet works
+ * for you only with one of your generators on it.
+ */
+export const SPOTS_DEFAULTS = {
+  game: { genMode: 'spots', needGenerator: true },
+  buildings: {
+    generator: { cost: 25, costStep: 0, hp: 2000, supply: 6 },
+  },
+};
+
+/** which parameter set a match uses: 'tree' (build-tree mode), 'spots' (generator spots) or 'everywhere' */
+export const setKind = (o) => (o?.buildMode === 'tree' ? 'tree' : o?.genMode === 'spots' ? 'spots' : 'everywhere');
+
+/**
+ * @param {any} overrides the 'generators everywhere' overrides at the top level, the generator-spot set under
+ *   .spots and the build-tree set under .tree; .buildMode ('classic' | 'carousel' | 'tree') and .genMode
+ *   ('everywhere' | 'spots') pick the match's build method and which set it uses
  */
 export function makeConfig(overrides = {}) {
   const cfg = JSON.parse(JSON.stringify({ game: GAME, buildings: BUILDINGS, ships: SHIPS, bullets: BULLETS,
@@ -386,8 +415,12 @@ export function makeConfig(overrides = {}) {
       }
     }
   };
-  if (overrides.buildMode === 'tree') { applyAll(TREE_DEFAULTS); applyAll(overrides.tree); cfg.game.buildMode = 'tree'; }
-  else { applyAll(overrides); cfg.game.buildMode = 'classic'; }
+  const kind = setKind(overrides);
+  if (kind === 'tree') applyAll(TREE_DEFAULTS), applyAll(overrides.tree);
+  else if (kind === 'spots') applyAll(SPOTS_DEFAULTS), applyAll(overrides.spots);
+  else applyAll(overrides);
+  cfg.game.buildMode = kind === 'tree' ? 'tree' : overrides.buildMode === 'carousel' ? 'carousel' : 'classic';
+  cfg.game.genMode = kind === 'spots' ? 'spots' : 'everywhere';
   return cfg;
 }
 
@@ -398,7 +431,9 @@ export function makeConfig(overrides = {}) {
  * @param {Config} cfg @param {any} overrides
  */
 export function applyConfig(cfg, overrides) {
-  const nc = makeConfig(overrides);
+  // the build method and generator mode stay as they are (the generator mode is fixed for the match; the build method
+  // has its own switch, setBuildMethod)
+  const nc = makeConfig({ ...overrides, buildMode: cfg.game.buildMode, genMode: cfg.game.genMode });
   Object.assign(cfg.game, nc.game);
   nc.buildings.forEach((b, i) => { if (cfg.buildings[i]) Object.assign(cfg.buildings[i], b); });
   for (const k of ['ships', 'bullets']) for (const [n, d] of Object.entries(nc[k])) if (cfg[k][n]) Object.assign(cfg[k][n], d);
