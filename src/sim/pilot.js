@@ -350,8 +350,8 @@ export class Pilot {
 
   /**
    * One-button build (buildMode 'carousel'). The build button on an empty spot puts the current building there
-   * (`carSel`, the last one built); pressed again on the same spot it changes into the next one, round and round,
-   * skipping what I can't afford. Up / Down do the same forwards / backwards (and change `carSel` anywhere). Pressed
+   * (`carSel`, the last one built); pressed again on the same spot it changes into the next one, round and round
+   * (never skipping one: what I can't afford shows its price in red and simply isn't built if I step off). Up / Down do the same forwards / backwards (and change `carSel` anywhere). Pressed
    * on my own building it starts changing that. Nothing is paid and nothing works until I step off the spot: then
    * the full price of the new building is paid (no refunds) — or, if I can't pay it any more, it goes back to what
    * was there. Holding build while running builds on every empty spot I reach. Holding Down: my building comes
@@ -374,16 +374,13 @@ export class Pilot {
     const defs = names.map((n) => B.find((b) => b.name === n)).filter(Boolean);
     const free = (d) => (this.pend?.target || mine) && d === (this.pend?.target || mine).def; // back to what's there: costs nothing
     const ok = (d) => free(d) || this.res >= world.costOf(this.team, d);
-    /** the next type after `from` (in direction dir) I can afford; `from` itself only if `incl` */
+    /** the type after `from` (in direction dir), or `from` itself when `incl` — affordable or not */
     const pick = (list, from, dir, incl) => {
       const n = list.length;
+      if (!n) return null;
       let i = list.indexOf(from);
       if (i < 0) { i = 0; incl = true; }
-      for (let j = incl ? 0 : 1; j <= n; j++) {
-        const d = list[(((i + dir * j) % n) + n) % n];
-        if (d && ok(d)) return d;
-      }
-      return null;
+      return list[(((i + (incl ? 0 : dir)) % n) + n) % n];
     };
     const normal = CAROUSEL_ORDER.filter((n) => !(spots && n === 'generator')).map((n) => B.find((b) => b.name === n)).filter(Boolean);
     const cur = B.find((b) => b.name === this.carSel) || normal[0];
@@ -405,8 +402,9 @@ export class Pilot {
         else if (mine) turn(1);
         else if (empty) start(genSlot ? pick(defs, defs[0], 1, true) : pick(normal, cur, 1, true), null);
       } else if (c.shoot && this.autoBuild && empty && !this.pend) {
-        if (genSlot) start(pick(defs, defs[0], 1, true), null); // running with build held
-        else { const d = pick(normal, cur, 1, true); if (d) start(d, null); }
+        // running with build held: only what I can pay for
+        const d = genSlot ? pick(defs, defs[0], 1, true) : pick(normal, cur, 1, true);
+        if (d && ok(d)) start(d, null);
       }
       if (this.pressed.up) turn(1);
     }

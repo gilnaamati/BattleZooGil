@@ -572,6 +572,7 @@ function drawCarousel(ctx, vm, p, keys) {
   else if (c.downKind === 'demolish') line = 'taking your building down (no refund)…';
   else if (c.downKind === 'cancel') line = 'dropping the change…';
   else if (c.foe) line = 'enemy building: hold ↓ to wreck it';
+  else if (c.pend >= 0 && p.res < c.cost) line = `need ${c.cost} — stepping off now ${target ? 'keeps it as it is' : 'builds nothing'} · ${keys[0]} / ↑↓ other`;
   else if (c.pend >= 0) line = target ? `step off: change to ${short(B[c.pend])} for ${c.cost} · ${keys[0]} / ↑↓ other · hold ↓ drop` : `step off: build for ${c.cost} · ${keys[0]} / ↑↓ change · hold ↓ drop`;
   else if (target) line = `${keys[0]}: change it (full price) · hold ↓: take it down`;
   else if (c.next < 0) line = 'not enough energy';
@@ -1078,7 +1079,7 @@ function keyActions(vm, mine) {
   if (mine.state === 'on_planet' && vm.cfg.game.buildMode === 'carousel') {
     const c = mine.car;
     const tgt = c && c.target ? vm.structures.find((s) => s.id === c.target) : null;
-    const x = !c || !c.at ? none : c.pend >= 0 ? 'next building here' : tgt ? 'change this building' : c.next >= 0 ? `build ${short(B[c.next])} (${c.cost})` : 'build — need more energy';
+    const x = !c || !c.at ? none : c.pend >= 0 ? 'next building here' : tgt ? 'change this building' : c.next >= 0 ? (mine.res >= c.cost ? `build ${short(B[c.next])} (${c.cost})` : `${short(B[c.next])} — need ${c.cost}`) : none;
     const down = !c || !c.at ? 'previous building' : c.foe ? 'hold: wreck enemy building' : c.pend >= 0 ? 'previous · hold: drop the change' : tgt ? 'previous · hold: take it down' : 'previous building';
     return { up: 'next building', down, left: 'walk left', right: 'walk right', x, z: 'jump' };
   }

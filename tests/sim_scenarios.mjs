@@ -412,7 +412,8 @@ for (let i = 0; i < 300; i++) w.step([mk(), mk()]);
   walkTo((c) => c.target === tur);
   give(5);
   tap({ shoot: true });
-  ok(!p.pend || p.pend.def === tur.def, `can't afford anything else: the press changes nothing (${p.pend ? p.pend.def.name : 'no change'})`);
+  ok(p.pend && p.pend.def.name === 'bird_factory', `the cycle doesn't skip what I can't afford: tower → ${p.pend && p.pend.def.name}`);
+  tap({ up: true }); tap({ up: true });
   give(200);
   tap({ shoot: true });
   const want = p.pend && p.pend.def.name;
@@ -502,9 +503,9 @@ for (const reset of [true, false]) {
   ok(meanR() < r0 && moved > 100 && minGap > 0, `galaxy: contracted to ${Math.round(100 * meanR() / r0)} % in 3 min, planets moved ${Math.round(moved)} px on average, closest gap ${Math.round(minGap)} px`);
 }
 
-// 9h. neutral towers and nebulae
+// 9h. neutral towers and nebulae (towers are off by default for now: switched back on here)
 {
-  const ww = new World({ seed: 40, players: 4, mapStyle: 'circular' });
+  const ww = new World({ seed: 40, players: 4, mapStyle: 'circular', cfg: makeConfig({ game: { neutralTurretShare: 0.4, giantTurretsMin: 6, giantTurretsMax: 8 } }) });
   const towers = ww.structures.filter((s) => s.team === 0);
   const farOk = towers.every((s) => ww.pilots.every((p) => Math.hypot(p.x - s.planet.x, p.y - s.planet.y) - s.planet.size / 2 > ww.cfg.game.neutralTurretSafeDistance));
   ok(towers.length > 0 && farOk, `${towers.length} neutral towers, all far from the starts`);

@@ -39,8 +39,8 @@ export const GAME = {
   giantPlanetsMax: 2,
   giantSpotsMin: 22,
   giantSpotsMax: 30,
-  giantTurretsMin: 6, // neutral towers on every giant planet
-  giantTurretsMax: 8,
+  giantTurretsMin: 0, // neutral towers on every giant planet (was 6–8; off for now, Gil 27 Dec 2026)
+  giantTurretsMax: 0,
   planetJitterMin: 238, // every planet is then moved a random distance in a random direction (organic look)
   planetJitterMax: 856,
   mapEdgeMargin: 904,
@@ -97,7 +97,7 @@ export const GAME = {
   nebulaHides: true, // ships and towers can't target a ship inside a nebula, or with a nebula in between
   nebulaSafeDistance: 700, // keep nebulae this far from every player's start
   // ---- neutral towers
-  neutralTurretShare: 0.4, // share of the shared planets (away from every start) that begin with neutral defence towers
+  neutralTurretShare: 0, // (was 0.4; off for now, Gil 27 Dec 2026) share of the shared planets (away from every start) that begin with neutral defence towers
   neutralTurretsMin: 1,
   neutralTurretsMax: 2,
   neutralTurretSafeDistance: 1200, // no neutral towers this close to any player's start
