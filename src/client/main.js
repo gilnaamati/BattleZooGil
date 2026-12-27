@@ -10,7 +10,7 @@ import { renderCouch, renderOnline, renderSpectator, spectatorMinimapRect, drawB
 import { fromWorld } from './viewmodel.js';
 import { unlockAudio, play, toggleMute, alertTone } from './audio.js';
 import { NetClient, defaultServerUrl, normalizeServer } from './net.js';
-import { loadOverrides, saveOverrides, countChanged, currentConfig, setOf, BUILD_LABELS, GEN_LABELS } from './params.js';
+import { loadOverrides, saveOverrides, countChanged, currentConfig, setOf, BUILD_LABELS, GEN_LABELS, controlOptionsOn } from './params.js';
 import { applyConfig } from '../sim/data.js';
 import { spec, initSpectator, toggleSpectator, resetSpectator, setSpectatorMap, panScreen, spectatorView } from './spectator.js';
 
@@ -202,6 +202,8 @@ function openWin(from) {
   /** @type {any} */ ($('win-min')).value = String(w.min);
   $('win-classic').textContent = String(w.classic);
   const ov = loadOverrides();
+  // the build method row only when "offer other building methods" is on (parameters page)
+  /** @type {any} */ ($('set-build-row')).style.display = controlOptionsOn(ov) ? '' : 'none';
   /** @type {any} */ ($('set-build')).value = ov.buildMode === 'tree' || ov.buildMode === 'carousel' ? ov.buildMode : 'classic';
   /** @type {any} */ ($('set-gen')).value = ov.genMode === 'spots' ? 'spots' : 'everywhere';
   refreshSetRows();
@@ -227,7 +229,9 @@ $('set-gen').addEventListener('change', refreshSetRows);
 function setupSummary() {
   const ov = loadOverrides();
   const b = ov.buildMode === 'tree' || ov.buildMode === 'carousel' ? ov.buildMode : 'classic';
-  return b === 'tree' ? BUILD_LABELS.tree : `${BUILD_LABELS[b]} · ${GEN_LABELS[ov.genMode === 'spots' ? 'spots' : 'everywhere']}`;
+  const gen = GEN_LABELS[ov.genMode === 'spots' ? 'spots' : 'everywhere'];
+  if (!controlOptionsOn(ov)) return gen;
+  return b === 'tree' ? BUILD_LABELS.tree : `${BUILD_LABELS[b]} · ${gen}`;
 }
 
 function refreshWinRows() {
@@ -251,7 +255,7 @@ function saveWin() {
     timeLimitMinutes: num('win-min', GAME.timeLimitMinutes, 0.5),
   };
   const ov = loadOverrides();
-  ov.buildMode = /** @type {any} */ ($('set-build')).value;
+  ov.buildMode = controlOptionsOn(ov) ? /** @type {any} */ ($('set-build')).value : 'classic';
   ov.genMode = ov.buildMode === 'tree' ? 'everywhere' : /** @type {any} */ ($('set-gen')).value;
   // the win conditions are the same in every parameter set
   for (const kind of ['everywhere', 'spots', 'tree']) {
@@ -413,7 +417,7 @@ function update() {
   } else if (scene === 'pause') {
     if (paramsOpen) { /* the parameters overlay is open */ }
     else if (keyPressed('KeyO') || keyPressed('Digit4')) openParams('couch');
-    else if (keyPressed('KeyC') && world && world.cfg.game.buildMode !== 'tree') {
+    else if (keyPressed('KeyC') && world && world.cfg.game.buildMode !== 'tree' && world.cfg.game.showControlOptions) {
       // switch between the classic menu and the one-button build for the rest of this match
       world.cfg.game.buildMode = world.cfg.game.buildMode === 'carousel' ? 'classic' : 'carousel';
       localNotice = { text: `Building: ${BUILD_LABELS[world.cfg.game.buildMode]}`, at: performance.now() };
@@ -438,7 +442,7 @@ function update() {
         if (keyPressed(k)) { net.send({ t: 'addAI', level }); onlineMenu = false; }
       }
       if (keyPressed('KeyO')) openParams('online');
-      else if (keyPressed('KeyC') && net.cfg && net.cfg.game.buildMode !== 'tree') {
+      else if (keyPressed('KeyC') && net.cfg && net.cfg.game.buildMode !== 'tree' && net.cfg.game.showControlOptions) {
         net.send({ t: 'build', method: net.cfg.game.buildMode === 'carousel' ? 'classic' : 'carousel' });
         onlineMenu = false;
       }
@@ -530,7 +534,7 @@ function drawPause() {
   drawText(ctx, 'Esc / Start  resume     R / Y  restart     Q / B  quit to title     Tab  spectator view', 960, 500, 28, '#ccc', 'center', 'middle');
   drawText(ctx, 'O  change parameters (for this match)', 960, 550, 26, '#ffd21e', 'center', 'middle');
   const bm = world?.cfg.game.buildMode;
-  if (bm && bm !== 'tree') drawText(ctx, `C  switch building to ${bm === 'carousel' ? BUILD_LABELS.classic : BUILD_LABELS.carousel} (now: ${BUILD_LABELS[bm]})`, 960, 600, 24, '#9cf', 'center', 'middle');
+  if (bm && bm !== 'tree' && world?.cfg.game.showControlOptions) drawText(ctx, `C  switch building to ${bm === 'carousel' ? BUILD_LABELS.classic : BUILD_LABELS.carousel} (now: ${BUILD_LABELS[bm]})`, 960, 600, 24, '#9cf', 'center', 'middle');
 }
 
 /** @param {number} winner @param {Record<number, any>} stats @param {number} frame @param {Record<number,string>} [names] */
@@ -607,7 +611,7 @@ function draw() {
         drawText(ctx, 'Add an AI player now (the map grows):  1 easy   2 medium   3 hard', 960, 640, 26, '#ffd21e', 'center', 'middle');
         drawText(ctx, 'O  change parameters (for everyone, right away)     R  restart with these players', 960, 740, 26, '#ffd21e', 'center', 'middle');
         const bm = net.cfg?.game?.buildMode;
-        if (bm && bm !== 'tree') drawText(ctx, `C  switch building to ${bm === 'carousel' ? BUILD_LABELS.classic : BUILD_LABELS.carousel} for everyone (now: ${BUILD_LABELS[bm]})`, 960, 790, 24, '#9cf', 'center', 'middle');
+        if (bm && bm !== 'tree' && net.cfg?.game?.showControlOptions) drawText(ctx, `C  switch building to ${bm === 'carousel' ? BUILD_LABELS.classic : BUILD_LABELS.carousel} for everyone (now: ${BUILD_LABELS[bm]})`, 960, 790, 24, '#9cf', 'center', 'middle');
       } else drawText(ctx, 'The host can change parameters or restart the match from this menu', 960, 740, 20, '#888', 'center', 'middle');
       drawText(ctx, `Invite more players with room code ${net.room?.code || ''} — they can join while the match runs`, 960, 690, 20, '#9cf', 'center', 'middle');
     }

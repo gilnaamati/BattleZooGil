@@ -66,12 +66,14 @@ export class Pilot {
     this.downKind = ''; // 'demolish' | 'cancel' | 'wreck'
     this.autoBuild = false; // build held since a press on the ground: empty spots you walk onto get built
     this.cantAfford = 0; // frame of the last press that nothing affordable answered (for a red flash)
+    this.wreckFrames = 0; // build held on the ground (wrecking starts after wreckHoldSeconds)
+    this.wrecking = false; // burning energy into the enemy buildings next to me this frame
     /** @type {any} for drawing and the protocol: the spot I'm at and what the buttons would do there */
     this.carousel = null;
     /** @type {Ship|null} null = not on a ship (legacy: my_ship = self) */
     this.ship = null;
     this.selected = 1; // building menu 1..6
-    /** @type {false|'build'|'scroll'} hold mechanic: build held (builds on release) or Down/Up held (only turns) */
+    /** @type {false|'build'|'scroll'|'wreck'} hold mechanic: build held (builds on release), Down/Up held (only turns), or build held next to enemy buildings (wrecks them) */
     this.holding = false;
     this.holdFrames = 0;
     this.holdDir = 1; // 1 = clockwise (next), -1 = counter-clockwise (previous)
@@ -233,7 +235,11 @@ export class Pilot {
       }
     }
     const step = Math.max(1, Math.round(this.g.buildHoldStepSeconds * 60));
-    const ord = this.menuOrder, nOrd = ord.length;
+    // generator spots: generators aren't in the menu (on a generator spot the build button builds one anyway)
+    const B = world.cfg.buildings;
+    const ord = this.g.genMode === 'spots' ? this.menuOrder.filter((m) => B[m - 1]?.name !== 'generator') : this.menuOrder;
+    const nOrd = ord.length;
+    if (!ord.includes(this.selected)) this.selected = ord[0];
     const move = (dir) => { const i = ord.indexOf(this.selected); this.selected = ord[(i + dir + nOrd) % nOrd]; };
     const onGround = this.state === 'on_planet' && !this.ship;
     const carousel = this.g.buildMode === 'carousel';
@@ -244,9 +250,10 @@ export class Pilot {
       if (!this.g.buildHoldWheel) {
         if (this.pressed.down) move(1);
         if (this.pressed.up) move(-1);
-        if (this.pressed.shoot && this.canBuild(world)) world.buildStructure(this, this.buildDef(world));
+        if (this.pressed.shoot) this.buildOrChange(world);
       } else if (!this.holding) {
-        if (this.pressed.shoot) { this.holding = 'build'; this.holdFrames = 0; this.holdDir = 1; this.holdMoved = 0; }
+        // next to an enemy building, holding build wrecks it instead of turning the wheel (a quick press still builds)
+        if (this.pressed.shoot) { this.holding = this.wreckTargets(world).length ? 'wreck' : 'build'; this.holdFrames = 0; this.holdDir = 1; this.holdMoved = 0; }
         else if (this.pressed.down || this.pressed.up) {
           this.holding = 'scroll'; this.holdFrames = 0; this.holdDir = this.pressed.down ? 1 : -1; this.holdMoved = 0;
         }
@@ -257,19 +264,37 @@ export class Pilot {
     // same way clockwise / counter-clockwise but never build: released before the pointer gets to the first
     // building, the selection still moves one on. Jumping (anything that takes you off the ground) cancels.
     if (this.holding) {
-      const held = this.holding === 'build' ? c.shoot : this.holdDir > 0 ? (c.down || c.menuDown) : (c.up || c.menuUp);
+      const held = this.holding === 'build' || this.holding === 'wreck' ? c.shoot : this.holdDir > 0 ? (c.down || c.menuDown) : (c.up || c.menuUp);
       if (!onGround) this.holding = false;
       else if (held) {
-        if (++this.holdFrames % step === 0) { move(this.holdDir); this.holdMoved++; }
+        ++this.holdFrames;
+        if (this.holding !== 'wreck' && this.holdFrames % step === 0) { move(this.holdDir); this.holdMoved++; }
       } else {
-        if (this.holding === 'build') { if (this.canBuild(world)) world.buildStructure(this, this.buildDef(world)); }
+        if (this.holding === 'build') this.buildOrChange(world);
+        else if (this.holding === 'wreck' && this.wreckFrames <= Math.round(this.g.wreckHoldSeconds * 60)) this.buildOrChange(world); // a quick press
         else if (this.holdMoved === 0) move(this.holdDir); // a tap: one building on
         this.holding = false;
       }
       if (!this.holding) this.holdFrames = 0;
     }
     // for drawing: how far the pointer has swept towards the next building, signed (negative = counter-clockwise)
-    this.holdShown = this.holding ? this.holdDir * ((this.holdFrames % step) / step) : 0;
+    this.holdShown = this.holding && this.holding !== 'wreck' ? this.holdDir * ((this.holdFrames % step) / step) : 0;
+
+    // wrecking (every build method): build held next to enemy buildings burns reserve energy like the jetpack and
+    // takes their health — wreckSeconds of it destroys the toughest building type
+    this.wrecking = false;
+    if (onGround && c.shoot && this.g.pilotWreck) {
+      if (++this.wreckFrames > Math.round(this.g.wreckHoldSeconds * 60) && this.res >= this.g.wreckEnergy) {
+        const targets = this.wreckTargets(world);
+        if (targets.length) {
+          const top = Math.max(...world.cfg.buildings.map((b) => b.hp));
+          const dmg = top / Math.max(1, this.g.wreckSeconds * 60);
+          for (const s of targets) s.hp -= dmg;
+          this.res -= this.g.wreckEnergy;
+          this.wrecking = true;
+        }
+      }
+    } else this.wreckFrames = 0;
 
     // every jump is the same: the original push curve runs for jumpFrames frames, held or not
     if (this.jumpTimer > 0) {
@@ -353,10 +378,10 @@ export class Pilot {
    * (`carSel`, the last one built); pressed again on the same spot it changes into the next one, round and round
    * (never skipping one: what I can't afford shows its price in red and simply isn't built if I step off). Up / Down do the same forwards / backwards (and change `carSel` anywhere). Pressed
    * on my own building it starts changing that. Nothing is paid and nothing works until I step off the spot: then
-   * the full price of the new building is paid (no refunds) — or, if I can't pay it any more, it goes back to what
-   * was there. Holding build while running builds on every empty spot I reach. Holding Down: my building comes
-   * down after demolishSeconds (an unfinished change is dropped instead); at an enemy building it loses
-   * pilotWreckRate health per second.
+   * the new building is paid (a change pays only the difference when the new one costs more — see changeCost) —
+   * or, if I can't pay it any more, it goes back to what was there. Holding build while running builds on every
+   * empty spot I reach. Holding Down: my building comes down after demolishSeconds (an unfinished change is dropped
+   * instead). (Wrecking enemy buildings — hold build next to them — works in every build method, see beginStep.)
    */
   carouselStep(/** @type {World} */ world, c, onGround) {
     const g = this.g, B = world.cfg.buildings;
@@ -373,7 +398,8 @@ export class Pilot {
     const names = genSlot ? ['generator'] : CAROUSEL_ORDER.filter((n) => !(spots && n === 'generator'));
     const defs = names.map((n) => B.find((b) => b.name === n)).filter(Boolean);
     const free = (d) => (this.pend?.target || mine) && d === (this.pend?.target || mine).def; // back to what's there: costs nothing
-    const ok = (d) => free(d) || this.res >= world.costOf(this.team, d);
+    const price = (d) => (this.pend?.target || mine) ? world.changeCost(this.team, this.pend?.target || mine, d) : world.costOf(this.team, d);
+    const ok = (d) => free(d) || this.res >= price(d);
     /** the type after `from` (in direction dir), or `from` itself when `incl` — affordable or not */
     const pick = (list, from, dir, incl) => {
       const n = list.length;
@@ -416,12 +442,7 @@ export class Pilot {
       this.downFrames++;
       const tap = Math.max(1, Math.round(g.carouselTapSeconds * 60));
       if (!this.downDone) {
-        if (foe) {
-          this.downKind = 'wreck';
-          foe.hp -= g.pilotWreckRate / 60;
-          this.downShown = 1 - Math.max(0, foe.hp) / foe.def.hp;
-          if (foe.hp <= 0) this.downDone = true; // its end step blows it up
-        } else if ((this.pend || mine) && this.downFrames > tap) {
+        if ((this.pend || mine) && this.downFrames > tap) {
           const need = Math.max(1, Math.round(g.demolishSeconds * 60));
           this.downKind = this.pend ? 'cancel' : 'demolish';
           this.downShown = Math.min(1, (this.downFrames - tap) / need);
@@ -443,7 +464,7 @@ export class Pilot {
       const cur2 = B.find((b) => b.name === this.carSel) || normal[0];
       const show = this.pend ? this.pend.def : mine ? null : empty ? (genSlot ? pick(defs, defs[0], 1, true) : pick(normal, cur2, 1, true)) : null;
       this.carousel = { x: slot.x, y: slot.y, angle: a, k, gen: genSlot, pend: this.pend, target: this.pend ? this.pend.target : mine,
-        next: show, foe: !!foe, cost: this.pend ? (free(this.pend.def) ? 0 : world.costOf(this.team, this.pend.def)) : show ? world.costOf(this.team, show) : 0 };
+        next: show, foe: !!foe, cost: this.pend ? (free(this.pend.def) ? 0 : price(this.pend.def)) : show ? world.costOf(this.team, show) : 0 };
     } else this.carousel = null;
   }
 
@@ -455,14 +476,45 @@ export class Pilot {
     const { planet, k, def, target } = o;
     if (target) { if (target.dead || def === target.def) return; }
     else if (world.structureAtSlot(planet, k) || !world.slotAllows(planet, k, def)) return; // somebody built there meanwhile
-    const cost = world.costOf(this.team, def);
+    const cost = target ? world.changeCost(this.team, target, def) : world.costOf(this.team, def);
     if (this.res < cost) {
       world.emit({ type: 'message', team: this.team, text: target ? 'NOT ENOUGH ENERGY — CHANGE UNDONE' : 'NOT ENOUGH ENERGY — NOT BUILT', color: 'red' });
       return;
     }
     this.res -= cost;
-    if (target) world.replaceStructure(target, def, cost);
+    if (target) world.replaceStructure(target, def, world.costOf(this.team, def));
     else world.placeAt(this.team, def, planet, k, cost);
+  }
+
+  /** enemy (and neutral) buildings within wreckRadius */
+  wreckTargets(/** @type {World} */ world) {
+    if (!this.g.pilotWreck || this.state !== 'on_planet' || this.ship) return [];
+    const r = this.g.wreckRadius;
+    return world.structures.filter((s) => !s.dead && s.hp > 0 && s.team !== this.team && !(s.team > 0 && world.allied(s.team, this.team))
+      && Math.abs(s.x - this.x) < r && Math.abs(s.y - this.y) < r && pdist(s.x, s.y, this.x, this.y) <= r);
+  }
+
+  /** classic menu: build the selected building here, or change my building here into it */
+  buildOrChange(/** @type {World} */ world) {
+    if (this.canBuild(world)) { world.buildStructure(this, this.buildDef(world)); return; }
+    const t = this.changeTarget(world);
+    if (t) world.changeStructure(this, t.s, t.def);
+  }
+
+  /**
+   * changeBuildings: my building on the spot I stand on, if the selected building could replace it and I can pay
+   * the difference (a cheaper one is free) → {s, def, cost}
+   */
+  changeTarget(/** @type {World} */ world) {
+    if (!this.g.changeBuildings || this.state !== 'on_planet' || !this.pusher || this.ship) return null;
+    const slot = this.buildSlot();
+    if (!slot) return null;
+    const k = slot.planet.slotAt(slot.angle);
+    const s = world.structureAtSlot(slot.planet, k);
+    const def = this.buildDef(world);
+    if (!s || s.team !== this.team || s.def === def || !world.slotAllows(slot.planet, k, def)) return null;
+    const cost = world.changeCost(this.team, s, def);
+    return this.res >= cost ? { s, def, cost } : null;
   }
 
   /** Slot on the current planet where a building would go. */

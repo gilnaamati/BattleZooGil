@@ -3,6 +3,7 @@ import { World } from '../src/sim/world.js';
 import { BUILDINGS, makeConfig, aiStylesFor } from '../src/sim/data.js';
 import { AIPlayer } from '../src/sim/ai.js';
 import { Structure } from '../src/sim/structure.js';
+import { pdist, pdir, angleDiff } from '../src/sim/gm.js';
 const mk = (o = {}) => ({ up: false, down: false, left: false, right: false, jump: false, shoot: false, sx: 0, sy: 0, ...o });
 let fails = 0;
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
@@ -398,43 +399,92 @@ for (let i = 0; i < 300; i++) w.step([mk(), mk()]);
   walkTo((c) => !c.gen);
   ww.step([mk(), mk()]);
   ok(dog.powered && pl.team === 1, 'with my generator there the dog factory works and the planet is mine');
-  // change the dog factory: no refund, the full price of the new one, damage kept; unaffordable → undone
+  // change the dog factory: pay only the difference when the new one costs more (cheaper = free), damage kept;
+  // unaffordable when stepping off → undone
+  const C = (n) => cfg.buildings.find((b) => b.name === n).cost;
   walkTo((c) => c.target === dog);
   dog.hp = 500;
-  give(cfg.buildings.find((b) => b.name === 'turret').cost + 5);
+  give(C('turret') - C('dog_factory') + 5);
   tap({ shoot: true }); // dog → turret
   const pendName = p.pend && p.pend.def.name;
   const r1 = p.res;
   walkTo((c) => c.target !== dog && c.k !== dog.planet.slotAt(dog.angle));
   const tur = mine().find((s) => s.def.name === 'turret');
-  ok(pendName === 'turret' && tur && tur.hp === 500 && Math.round(r1 - p.res) === tur.def.cost,
-    `changing it pays the whole new price (${Math.round(r1 - p.res)}), keeps the damage (${tur && tur.hp} hp)`);
+  ok(pendName === 'turret' && tur && tur.hp === 500 && Math.round(r1 - p.res) === C('turret') - C('dog_factory'),
+    `changing a dog factory into a tower pays only the difference (${Math.round(r1 - p.res)}) and keeps the damage (${tur && tur.hp} hp)`);
   walkTo((c) => c.target === tur);
   give(5);
-  tap({ shoot: true });
+  tap({ shoot: true }); // tower → bird
   ok(p.pend && p.pend.def.name === 'bird_factory', `the cycle doesn't skip what I can't afford: tower → ${p.pend && p.pend.def.name}`);
-  tap({ up: true }); tap({ up: true });
-  give(200);
-  tap({ shoot: true });
+  tap({ up: true }); // → abomination (dearer)
   const want = p.pend && p.pend.def.name;
   give(0);
   walkTo((c) => c.target !== tur);
-  ok(want && mine().some((s) => s === tur && !s.dead) && !mine().some((s) => s.def.name === want && s !== tur),
+  ok(want === 'octo_factory' && mine().some((s) => s === tur && !s.dead) && !mine().some((s) => s.def.name === want),
     `no energy left when stepping off: the change to ${want} is undone`);
-  // hold Down 2 s on my building: it comes down
   walkTo((c) => c.target === tur);
+  give(0);
+  tap({ shoot: true }); tap({ shoot: true }); tap({ shoot: true }); // tower → bird → abomination → eye (cheaper: free)
+  const r2 = p.res;
+  walkTo((c) => c.target !== tur);
+  const eyeF = mine().find((s) => s.def.name === 'eye_factory');
+  ok(tur.dead && eyeF && p.res >= r2 && p.res - r2 < 8, `changing it into something cheaper is free and gives nothing back (${r2.toFixed(1)} → ${p.res.toFixed(1)}, income only)`);
+  // hold Down 2 s on my building: it comes down
+  walkTo((c) => c.target === eyeF);
   let f = 0;
-  while (!tur.dead && f < 400) { ww.step([mk({ down: true }), mk()]); f++; }
+  while (!eyeF.dead && f < 400) { ww.step([mk({ down: true }), mk()]); f++; }
   ww.step([mk(), mk()]);
-  ok(tur.dead && Math.abs(f / 60 - (cfg.game.demolishSeconds + cfg.game.carouselTapSeconds)) < 0.1, `holding Down took my tower down after ${(f / 60).toFixed(2)} s`);
-  // wreck an enemy generator (2000 hp): 10 s
-  let freeGen = -1;
-  for (let j = 0; j < pl.slots; j++) if (pl.isGenSlot(j) && !ww.structureAtSlot(pl, j)) freeGen = j;
-  const gen2 = ww.placeAt(2, cfg.buildings.find((b) => b.name === 'generator'), pl, freeGen);
-  walkTo((c) => c.k === pl.slotAt(gen2.angle));
-  f = 0;
-  while (!gen2.dead && f < 900) { ww.step([mk({ down: true }), mk()]); f++; }
-  ok(gen2.dead && Math.abs(f / 60 - 10) < 0.2, `holding Down at an enemy generator wrecked it in ${(f / 60).toFixed(1)} s`);
+  ok(eyeF.dead && Math.abs(f / 60 - (cfg.game.demolishSeconds + cfg.game.carouselTapSeconds)) < 0.1, `holding Down took my building down after ${(f / 60).toFixed(2)} s`);
+}
+
+// 9j. wrecking (every build method): hold build next to an enemy building — it burns energy like the jetpack, and
+// wreckSeconds of it destroy the toughest building type (a 2000-health generator in the generator-spot set)
+for (const [bm, gm] of [['classic', 'spots'], ['classic', 'everywhere'], ['carousel', 'spots'], ['tree', 'everywhere']]) {
+  const cfg = makeConfig({ buildMode: bm, genMode: gm });
+  const ww = new World({ seed: 61, cfg });
+  const p = ww.pilots[0];
+  for (let f = 0; f < 400 && p.state !== 'on_planet'; f++) ww.step([mk(), mk()]);
+  const pl = p.pusher;
+  let k = p.buildSlot() ? pl.slotAt(p.buildSlot().angle) : 0;
+  if (gm === 'spots') k = pl.genStart; // put the enemy generator on a generator spot, and the pilot next to it
+  const gen = ww.placeAt(2, cfg.buildings.find((b) => b.name === 'generator'), pl, k);
+  for (let f = 0; f < 600 && pdist(p.x, p.y, gen.x, gen.y) > 25; f++) {
+    const d = angleDiff(pdir(pl.x, pl.y, p.x, p.y), pdir(pl.x, pl.y, gen.x, gen.y));
+    ww.step([mk(d > 0 ? { left: true } : { right: true }), mk()]);
+  }
+  p.resMax = 400; p.res = 400;
+  const r0 = p.res;
+  let f = 0;
+  while (!gen.dead && f < 900) { ww.step([mk({ shoot: true }), mk()]); f++; }
+  const top = Math.max(...cfg.buildings.map((b) => b.hp));
+  const expect = cfg.game.wreckHoldSeconds + 5 * gen.def.hp / top;
+  ok(gen.dead && Math.abs(f / 60 - expect) < 0.2 && r0 - p.res > 0.8 * (f / 60 - cfg.game.wreckHoldSeconds) * 36 * 0.9,
+    `${bm} / ${gm}: holding build wrecked an enemy generator (${gen.def.hp} hp) in ${(f / 60).toFixed(1)} s, burning ${Math.round(r0 - p.res)} energy`);
+}
+
+// 9k. classic menu: build on your own building to change it (pay the difference if dearer, free if cheaper)
+{
+  const cfg = makeConfig({});
+  const ww = new World({ seed: 61, cfg });
+  const p = ww.pilots[0];
+  for (let f = 0; f < 400 && p.state !== 'on_planet'; f++) ww.step([mk(), mk()]);
+  p.resMax = 400; p.res = 300;
+  const C = (n) => cfg.buildings.find((b) => b.name === n);
+  const sel = (n) => { p.selected = C(n).menu; };
+  const tapS = () => { ww.step([mk({ shoot: true }), mk()]); ww.step([mk(), mk()]); };
+  sel('dog_factory'); tapS();
+  const d0 = ww.structures.find((s) => s.team === 1 && !s.dead);
+  sel('octo_factory');
+  const r0 = p.res;
+  tapS();
+  const o = ww.structures.find((s) => s.team === 1 && !s.dead);
+  ok(d0 && d0.dead && o && o.def.name === 'octo_factory' && Math.round(r0 - p.res) === C('octo_factory').cost - C('dog_factory').cost,
+    `dog factory → abomination factory on the same spot for the difference (${Math.round(r0 - p.res)})`);
+  sel('eye_factory');
+  const r1 = p.res;
+  tapS();
+  const e = ww.structures.find((s) => s.team === 1 && !s.dead);
+  ok(o.dead && e && e.def.name === 'eye_factory' && p.res - r1 < 1, 'abomination → eye factory is free, nothing back');
 }
 
 // 9d. player aura: own ships near their pilot don't age and fire faster; leaving resets their life (or not)

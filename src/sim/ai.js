@@ -273,7 +273,8 @@ export class AIPlayer {
           this.idleRun(world, me, out);
         } else if (Math.abs(d) > tolerance) {
           if (d > 0) out.left = true; else out.right = true; // "right" walks clockwise
-        } else if (me.selected !== plan.menu) {
+        } else if (me.selected !== plan.menu && !(world.cfg.game.genMode === 'spots' && world.cfg.buildings[plan.menu - 1]?.name === 'generator')) {
+          // (generator spots: generators aren't in the menu — on a generator spot the build button builds one)
           press(this.menuDirection(me, plan.menu));
         } else if (me.res >= cost && me.canBuild(world)) {
           if (!press('shoot')) return this.emitTap(out);

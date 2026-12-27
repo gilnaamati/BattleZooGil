@@ -334,7 +334,11 @@ export class World {
       const s = p.buildSlot();
       return s ? { x: s.x, y: s.y, angle: s.angle, sprite: o.defs[0].sprite } : null;
     }
-    if (p.state !== 'on_planet' || !p.canBuild(this)) return null;
+    if (p.state !== 'on_planet') return null;
+    if (!p.canBuild(this)) {
+      const t = p.changeTarget(this); // standing on my building with another one selected: what it would become
+      return t ? { x: t.s.x, y: t.s.y, angle: t.s.angle, sprite: t.def.sprite } : null;
+    }
     const s = p.buildSlot();
     return s ? { x: s.x, y: s.y, angle: s.angle, sprite: p.buildDef(this).sprite } : null;
   }
@@ -571,6 +575,21 @@ export class World {
     if (this.stats[s.team]) this.stats[s.team].buildingsBuilt++;
     this.emit({ type: 'sound', name: 'build', x: s.x, y: s.y });
     return s;
+  }
+
+  /**
+   * changing a building into another: only the difference when the new one costs more (measured against what the
+   * old one cost), free when it's cheaper — no refunds
+   */
+  changeCost(team, old, def) {
+    return Math.max(0, this.costOf(team, def) - (old.paid || old.def.cost));
+  }
+
+  /** classic menu: the pilot changes their building into another (see changeCost) */
+  changeStructure(pilot, old, def) {
+    const cost = this.changeCost(pilot.team, old, def);
+    pilot.res -= cost;
+    return this.replaceStructure(old, def, this.costOf(pilot.team, def));
   }
 
   /** one-button build: the owner takes a building down (no refund) */

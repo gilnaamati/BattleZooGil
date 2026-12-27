@@ -9,9 +9,15 @@ import { makeConfig, setKind } from '../sim/data.js';
 const KEY = 'bz.params';
 const META = new Set(['buildMode', 'genMode', 'editSet']);
 
-/** @returns {any} */
+/** is "offer other building methods" (showControlOptions) on, in any parameter set? */
+export const controlOptionsOn = (o) => !!(o?.game?.showControlOptions || o?.spots?.game?.showControlOptions || o?.tree?.game?.showControlOptions);
+
+/** the saved overrides (without showControlOptions the build method is always the classic menu) */
 export function loadOverrides() {
-  try { return JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch { return {}; }
+  /** @type {any} */ let o;
+  try { o = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch { o = {}; }
+  if (!controlOptionsOn(o)) delete o.buildMode;
+  return o;
 }
 
 /** drop empty groups so "nothing changed" really is {} (the nested sets too) */
@@ -27,6 +33,10 @@ function prune(o) {
 }
 
 export function saveOverrides(o) {
+  // keep the chosen build method stored even while the option is hidden (it comes back when switched on again)
+  if (!controlOptionsOn(o) && o.buildMode === undefined) {
+    try { const old = JSON.parse(localStorage.getItem(KEY) || '{}'); if (old.buildMode) o.buildMode = old.buildMode; } catch { /* ignore */ }
+  }
   prune(o);
   if (o.buildMode !== 'tree' && o.buildMode !== 'carousel') delete o.buildMode;
   if (o.genMode !== 'spots') delete o.genMode;

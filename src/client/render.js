@@ -232,6 +232,7 @@ function drawView(ctx, vm, focus, port) {
     for (const s of vm.structures) {
       if (pdist(s.x, s.y, p.x, p.y) < 90) { ctx.beginPath(); ctx.arc(s.x, s.y, G.structureRadius, 0, Math.PI * 2); ctx.stroke(); }
     }
+    if (p.wrecking) drawWreckBeams(ctx, vm, p);
     if (vm.cfg.game.buildMode === 'carousel') {
       const c = p.car;
       if (c && c.at) {
@@ -481,6 +482,44 @@ const wheelState = new Map();
  * hour set by buildWheelPointer, and the wheel turns so the selected building sits in the ring.
  * @param {CanvasRenderingContext2D} ctx @param {ViewModel} vm @param {VPilot} p
  */
+/** enemy (and neutral) buildings within wreck reach of a pilot */
+function wreckable(vm, p) {
+  const g = vm.cfg.game;
+  if (!g.pilotWreck || p.state !== 'on_planet' || p.onShip) return [];
+  const side = (t) => vm.sides?.[t] ?? t;
+  const r = g.wreckRadius ?? 60;
+  return vm.structures.filter((s) => s.team !== p.team && !(s.team > 0 && side(s.team) === side(p.team)) && pdist(s.x, s.y, p.x, p.y) <= r);
+}
+
+/** the classic ghost sits on one of the pilot's own buildings (= building would change it) */
+function ghostChanges(vm, p) {
+  return !!p.ghost && vm.structures.some((s) => s.team === p.team && Math.abs(s.x - p.ghost.x) < 3 && Math.abs(s.y - p.ghost.y) < 3);
+}
+
+/** a pilot wrecking: crackling red beams from the pilot into the enemy buildings next to it */
+function drawWreckBeams(ctx, vm, p) {
+  const t = performance.now();
+  ctx.save();
+  ctx.lineCap = 'round';
+  for (const s of wreckable(vm, p)) {
+    for (let k = 0; k < 2; k++) {
+      ctx.strokeStyle = k ? 'rgba(255,240,200,0.9)' : 'rgba(255,60,40,0.75)';
+      ctx.lineWidth = k ? 1.5 : 4;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      const n = 6;
+      for (let i = 1; i < n; i++) {
+        const f = i / n, j = Math.sin(t / 37 + i * 2.1 + s.x) * 7;
+        const dx = s.x - p.x, dy = s.y - p.y, L = Math.hypot(dx, dy) || 1;
+        ctx.lineTo(p.x + dx * f - (dy / L) * j, p.y + dy * f + (dx / L) * j);
+      }
+      ctx.lineTo(s.x, s.y);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
 /** generator spots of a planet: a yellow band along the surface, a bolt on every free one */
 function drawGenSpots(ctx, vm, p) {
   const n = Math.max(1, Math.round(p.maxBuilding || 1)), arc = 360 / (p.maxBuilding || 1);
@@ -568,13 +607,13 @@ function drawCarousel(ctx, vm, p, keys) {
     text(ctx, free ? 'here' : String(cost), x + cw / 2, y0 + ch - 10, 13, free ? '#9cf' : ok ? '#fff' : UI_RED, 'center', 'middle');
   });
   let line = '';
-  if (c.downKind === 'wreck') line = 'wrecking the enemy building…';
+  if (p.wrecking) line = 'wrecking the enemy building (uses energy)…';
   else if (c.downKind === 'demolish') line = 'taking your building down (no refund)…';
   else if (c.downKind === 'cancel') line = 'dropping the change…';
-  else if (c.foe) line = 'enemy building: hold ↓ to wreck it';
+  else if (c.foe) line = `enemy building: hold ${keys[0]} to wreck it (uses energy)`;
   else if (c.pend >= 0 && p.res < c.cost) line = `need ${c.cost} — stepping off now ${target ? 'keeps it as it is' : 'builds nothing'} · ${keys[0]} / ↑↓ other`;
   else if (c.pend >= 0) line = target ? `step off: change to ${short(B[c.pend])} for ${c.cost} · ${keys[0]} / ↑↓ other · hold ↓ drop` : `step off: build for ${c.cost} · ${keys[0]} / ↑↓ change · hold ↓ drop`;
-  else if (target) line = `${keys[0]}: change it (full price) · hold ↓: take it down`;
+  else if (target) line = `${keys[0]}: change it (pay the difference if dearer) · hold ↓: take it down`;
   else if (c.next < 0) line = 'not enough energy';
   else line = `${keys[0]}: build ${short(B[c.next])} · hold ${keys[0]} + run: build along the way`;
   text(ctx, line, cx, y0 + ch + 14, 13, c.downKind === 'wreck' || c.foe ? '#ff8a8a' : '#ffd21e', 'center', 'middle');
@@ -681,7 +720,9 @@ export function drawBuildTree(ctx, vm, cx, y, keys = TREE_KEYS.online, res = Inf
 }
 
 function drawBuildWheel(ctx, vm, p) {
-  const order = vm.menuOrder, n = order.length;
+  // generator spots: no generator in the menu (the build button builds one on a generator spot anyway)
+  const order = vm.cfg.game.genMode === 'spots' ? vm.menuOrder.filter((m) => vm.cfg.buildings[m - 1]?.name !== 'generator') : vm.menuOrder;
+  const n = order.length;
   const now = performance.now();
   const WHEEL_R = vm.cfg.game.buildWheelRadius ?? 128; // buildings
   const GR = vm.cfg.game.powerWheelRadius ?? 215; // power + energy gauge
@@ -1079,14 +1120,18 @@ function keyActions(vm, mine) {
   if (mine.state === 'on_planet' && vm.cfg.game.buildMode === 'carousel') {
     const c = mine.car;
     const tgt = c && c.target ? vm.structures.find((s) => s.id === c.target) : null;
-    const x = !c || !c.at ? none : c.pend >= 0 ? 'next building here' : tgt ? 'change this building' : c.next >= 0 ? (mine.res >= c.cost ? `build ${short(B[c.next])} (${c.cost})` : `${short(B[c.next])} — need ${c.cost}`) : none;
-    const down = !c || !c.at ? 'previous building' : c.foe ? 'hold: wreck enemy building' : c.pend >= 0 ? 'previous · hold: drop the change' : tgt ? 'previous · hold: take it down' : 'previous building';
+    const x = !c || !c.at ? none : mine.wrecking ? 'wrecking (uses energy)' : c.foe ? 'hold: wreck enemy building' : c.pend >= 0 ? 'next building here' : tgt ? 'change this building' : c.next >= 0 ? (mine.res >= c.cost ? `build ${short(B[c.next])} (${c.cost})` : `${short(B[c.next])} — need ${c.cost}`) : none;
+    const down = !c || !c.at ? 'previous building' : c.pend >= 0 ? 'previous · hold: drop the change' : tgt ? 'previous · hold: take it down' : 'previous building';
     return { up: 'next building', down, left: 'walk left', right: 'walk right', x, z: 'jump' };
   }
   if (mine.state === 'on_planet') {
     const cur = B[mine.selected - 1];
     let x;
-    if (mine.holdKind === 'build') x = `release: build ${short(cur)} · hold: next`;
+    const foes = wreckable(vm, mine);
+    if (mine.wrecking) x = 'wrecking enemy buildings (uses energy)';
+    else if (mine.holdKind === 'build') x = `release: build ${short(cur)} · hold: next`;
+    else if (foes.length && !mine.ghost) x = 'hold: wreck the enemy building (uses energy)';
+    else if (mine.ghost && ghostChanges(vm, mine)) x = `change your building to ${short(cur)}`;
     else if (mine.ghost) x = vm.cfg.game.buildHoldWheel ? `build ${short(cur)} (hold: choose)` : `build ${short(cur)}`;
     else if (mine.res < (mine.costs?.[mine.selected - 1] ?? cur.cost)) x = `build — need ${mine.costs?.[mine.selected - 1] ?? cur.cost} energy`;
     else x = 'build — no room here, walk on';

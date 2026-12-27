@@ -114,7 +114,8 @@ export const GAME = {
   buildWheelRadius: 128, // build wheel: radius of the ring of buildings around your pilot (px)
   powerWheelRadius: 215, // build wheel: radius of the power + energy gauge around it (px)
   buildWheelPointer: 2, // the build wheel's pointer sits at this hour on a clock (3 = right, 12 = top)
-  buildMode: 'classic', // set on the game setup card: 'classic' = choose from the six (menu / wheel) | 'carousel' = one button: press again on the spot to change what it becomes | 'tree' = two buttons, upgrade buildings
+  showControlOptions: false, // offer the other building methods (one button, build tree) on the game setup card; off = always the classic menu
+  buildMode: 'classic', // set on the game setup card (only while showControlOptions): 'classic' = choose from the six (menu / wheel) | 'carousel' = one button: press again on the spot to change what it becomes | 'tree' = two buttons, upgrade buildings
   genMode: 'everywhere', // set on the game setup card (not during a match): 'everywhere' = generators on any spot | 'spots' = only on each planet's generator spots (its own parameter set)
   // ---- generator spots (genMode 'spots')
   genSpotShare: 0.2, // about this share of a planet's spots are generator spots (in one row), bigger planets more
@@ -122,9 +123,15 @@ export const GAME = {
   genSpotsGiantMax: 10, // … or this many on a giant planet
   needGenerator: false, // a planet only works for you (and is only yours) with one of your (or an ally's) generators on it
   // ---- one-button build (buildMode 'carousel')
-  carouselTapSeconds: 0.3, // Down released sooner than this = a tap (previous building); held longer = demolish / wreck
+  carouselTapSeconds: 0.3, // Down released sooner than this = a tap (previous building); held longer = demolish
   demolishSeconds: 2, // hold Down this long on your own building to take it down (or to drop an unfinished change)
-  pilotWreckRate: 200, // holding Down at an enemy building takes this much of its health per second
+  // ---- every build method
+  changeBuildings: true, // build on your own building to change it: pay only the difference when the new one costs more; a cheaper one is free (no refunds)
+  pilotWreck: true, // hold build next to enemy buildings to wreck them, burning reserve energy like the jetpack
+  wreckHoldSeconds: 0.3, // build held this long before wrecking starts (a quick press still builds)
+  wreckSeconds: 5, // seconds of wrecking to destroy the toughest building type (all enemy buildings in reach lose the same health)
+  wreckEnergy: 0.6, // reserve energy per frame while wrecking (the jetpack uses jetpackCost, 0.6 = 36/s)
+  wreckRadius: 60, // enemy buildings this close to the pilot get wrecked
   buildHoldWheel: true, // hold build to turn the wheel, release to build what's selected (off = pressing builds at once)
   buildHoldStepSeconds: 0.45, // while build is held: seconds for the pointer to reach the next building
   energyBarTop: 200, // online HUD: energy at the top of the building menu (one scale for all energy bars)
@@ -421,6 +428,9 @@ export function makeConfig(overrides = {}) {
   else applyAll(overrides);
   cfg.game.buildMode = kind === 'tree' ? 'tree' : overrides.buildMode === 'carousel' ? 'carousel' : 'classic';
   cfg.game.genMode = kind === 'spots' ? 'spots' : 'everywhere';
+  // "offer other building methods" counts in whichever set it was switched on
+  const sco = [overrides.game, overrides.spots?.game, overrides.tree?.game].find((x) => x && x.showControlOptions !== undefined);
+  if (sco) cfg.game.showControlOptions = !!sco.showControlOptions;
   return cfg;
 }
 

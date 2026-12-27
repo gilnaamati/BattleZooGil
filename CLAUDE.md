@@ -27,4 +27,5 @@
   shared economy (`sharedEconomy`: allies' `res`/`resMax` live in `world.pools[side]`).
 - Build methods (`game.buildMode`): 'classic' | 'carousel' (one button) | 'tree'; generator mode (`game.genMode`): 'everywhere' |
   'spots' (planet.genStart/genCount, `needGenerator`). Parameter sets: top level = everywhere, `.spots`, `.tree` (`setKind` in data.js);
-  chosen on the game setup card, not mid-match (except classic ↔ carousel).
+  chosen on the game setup card, not mid-match (except classic ↔ carousel). Since 27 Dec the build method choice is hidden unless
+  `showControlOptions` is on (classic menu by default). Every method: change own buildings (pay the difference), hold build to wreck.
