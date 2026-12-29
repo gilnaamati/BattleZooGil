@@ -25,7 +25,7 @@ export function initInput() {
     if (typing()) return;
     if (!held.has(e.code)) { pressedOnce.add(e.code); tapped.add(e.code); }
     held.add(e.code);
-    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Backquote', 'Tab'].includes(e.code)) e.preventDefault();
+    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Backquote', 'Tab', 'F2'].includes(e.code)) e.preventDefault();
   });
   addEventListener('keyup', (e) => held.delete(e.code));
   addEventListener('blur', () => held.clear());

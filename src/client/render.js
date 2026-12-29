@@ -719,6 +719,108 @@ export function drawBuildTree(ctx, vm, cx, y, keys = TREE_KEYS.online, res = Inf
   });
 }
 
+/** F2 (testing): the building display style for this browser, over the parameter */
+let menuStyleOverride = /** @type {string|null} */ (null);
+const MENU_STYLES = ['row', 'column', 'ring'];
+/** F2: next style (row → column → ring → row); returns it */
+export function cycleMenuStyle(vm) {
+  const cur = menuStyleOverride || vm?.cfg?.game?.buildMenuStyle || 'row';
+  menuStyleOverride = MENU_STYLES[(MENU_STYLES.indexOf(cur) + 1) % MENU_STYLES.length];
+  return menuStyleOverride;
+}
+
+/**
+ * Building choice as a row above the pilot (or a column beside it): every building with its price, the selected
+ * one lit (red = can't afford); while build / Up / Down is held the next one fills up as the choice moves on. Under
+ * it the selected building's name, price and power, the energy reserves and the production state building it
+ * would leave you in.
+ */
+function drawBuildStrip(ctx, vm, p, order, alpha, vertical) {
+  const B = vm.cfg.buildings, n = order.length;
+  const cw = 54, ch = 58, gap = 6, ICON = 0.42;
+  const W = vertical ? cw : n * cw + (n - 1) * gap, H = vertical ? n * ch + (n - 1) * gap : ch;
+  const infoW = vertical ? 250 : Math.max(W, 250), infoH = 66;
+  // the whole block (cards + info) floats "above" the pilot, away from the planet, screen-upright, just far enough
+  // that it doesn't cover the pilot: a row with the info under it, or a column with the info beside it
+  const totW = vertical ? cw + 8 + infoW : Math.max(W, infoW), totH = vertical ? Math.max(H, infoH) : H + 6 + infoH;
+  let up = p.imageAngle + 90;
+  if (vertical) { const hx = Math.cos(up * Math.PI / 180); up = hx < -0.2 ? 180 : 0; } // a column sits to the side (away from the planet)
+  const ux = Math.cos(up * Math.PI / 180), uy = -Math.sin(up * Math.PI / 180);
+  const clear = 58;
+  let t = 0;
+  for (; t < 600; t += 4) { // the nearest point of the block must be `clear` px from the pilot
+    const cx = p.x + ux * t, cy = p.y + uy * t;
+    const dx = Math.max(0, Math.abs(p.x - cx) - totW / 2), dy = Math.max(0, Math.abs(p.y - cy) - totH / 2);
+    if (dx * dx + dy * dy >= clear * clear) break;
+  }
+  const bx0 = p.x + ux * t - totW / 2, by0 = p.y + uy * t - totH / 2;
+  let x0, y0, ix, iy;
+  if (vertical && ux < 0) { x0 = bx0 + totW - cw; y0 = by0 + (totH - H) / 2; ix = bx0; iy = by0 + (totH - infoH) / 2; } // on the left: info outside
+  else if (vertical) { x0 = bx0; y0 = by0 + (totH - H) / 2; ix = bx0 + cw + 8; iy = by0 + (totH - infoH) / 2; }
+  else { x0 = bx0 + (totW - W) / 2; y0 = by0; ix = bx0 + (totW - infoW) / 2; iy = by0 + H + 6; }
+  const selIdx = order.indexOf(p.selected);
+  const nextIdx = p.hold != null && p.hold !== 0 ? (selIdx + (p.hold > 0 ? 1 : -1) + n) % n : -1;
+  ctx.save();
+  for (let i = 0; i < n; i++) {
+    const b = B[order[i] - 1];
+    const x = vertical ? x0 : x0 + i * (cw + gap), y = vertical ? y0 + i * (ch + gap) : y0;
+    const cost = p.costs?.[order[i] - 1] ?? b.cost;
+    const ok = p.res >= cost, on = i === selIdx;
+    ctx.globalAlpha = (on ? 0.95 : 0.72) * alpha;
+    ctx.fillStyle = on ? 'rgba(20,24,60,0.95)' : 'rgba(6,8,20,0.72)';
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(x, y, cw, ch, 7); else ctx.rect(x, y, cw, ch);
+    ctx.fill();
+    if (i === nextIdx) { // hold: the next one fills up from the bottom
+      const f = Math.min(1, Math.abs(p.hold));
+      ctx.globalAlpha = 0.35 * alpha;
+      ctx.fillStyle = colorOf(p.team);
+      ctx.fillRect(x + 2, y + ch - 2 - (ch - 4) * f, cw - 4, (ch - 4) * f);
+    }
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = on ? (ok ? colorOf(p.team) : UI_RED) : 'rgba(120,130,170,0.45)';
+    ctx.lineWidth = on ? 3 : 1;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(x, y, cw, ch, 7); else ctx.rect(x, y, cw, ch);
+    ctx.stroke();
+    ctx.globalAlpha = (on ? 1 : 0.6) * (ok ? 1 : 0.45) * alpha;
+    unit(ctx, b.sprite, p.team, x + cw / 2, y + 24 + 30 * ICON, ICON, ICON, 90);
+    ctx.globalAlpha = alpha;
+    text(ctx, String(cost), x + cw / 2, y + ch - 9, 13, ok ? (on ? '#fff' : '#ccd') : UI_RED, 'center', 'middle');
+  }
+  // info: the selected building, energy, power
+  const sel = B[p.selected - 1];
+  const selCost = p.costs?.[p.selected - 1] ?? sel.cost;
+  const supply = Math.max(0, p.resSupply), demand = Math.max(0, -p.resUsage);
+  const sAfter = supply + Math.max(0, sel.supply), dAfter = demand + Math.max(0, -sel.supply);
+  const after = sAfter < dAfter / 2 ? 2 : sAfter < dAfter ? 1 : 0;
+  ctx.globalAlpha = 0.9 * alpha;
+  ctx.fillStyle = 'rgba(6,4,26,0.85)';
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(ix, iy, infoW, infoH, 7); else ctx.rect(ix, iy, infoW, infoH);
+  ctx.fill();
+  ctx.globalAlpha = alpha;
+  const okSel = p.res >= selCost;
+  text(ctx, `${sel.label}  -${selCost}⚡${sel.supply ? `  ${sel.supply > 0 ? '+' : ''}${sel.supply}/s` : ''}`, ix + infoW / 2, iy + 12, 13, okSel ? '#fff' : '#ff6b6b', 'center', 'middle');
+  // energy reserves: a bar and the numbers
+  const bx = ix + 8, bw = infoW - 16;
+  ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.fillRect(bx, iy + 24, bw, 6);
+  ctx.fillStyle = '#ffd21e'; ctx.fillRect(bx, iy + 24, bw * Math.min(1, p.res / Math.max(1, p.resMax)), 6);
+  text(ctx, `⚡ ${Math.floor(p.res)} / ${Math.round(p.resMax)}`, bx, iy + 41, 12, '#ffd21e', 'left', 'middle');
+  // power: generators (green) vs what the factories need (red) — the selected building's share pulses — and the
+  // production state building it would leave you in
+  const [st, c] = after === 2 ? ['→ STOPS', UI_RED] : after === 1 ? ['→ HALF', '#ffd21e'] : ['full ✓', UI_GREEN];
+  text(ctx, `power ${sAfter}/${dAfter} ${st}`, ix + infoW - 8, iy + 41, 12, c, 'right', 'middle');
+  const sc = Math.max(sAfter, dAfter, 6), part = (v) => bw * Math.min(1, Math.max(0, v) / sc);
+  ctx.fillStyle = UI_GREEN; ctx.fillRect(bx, iy + 53, part(supply), 3);
+  ctx.fillStyle = UI_RED; ctx.fillRect(bx, iy + 58, part(demand), 3);
+  ctx.globalAlpha = (0.45 + 0.35 * Math.sin(performance.now() / 160)) * alpha;
+  ctx.fillStyle = UI_GREEN; ctx.fillRect(bx + part(supply), iy + 53, part(sAfter) - part(supply), 3);
+  ctx.fillStyle = UI_RED; ctx.fillRect(bx + part(demand), iy + 58, part(dAfter) - part(demand), 3);
+  ctx.globalAlpha = alpha;
+  ctx.restore();
+}
+
 function drawBuildWheel(ctx, vm, p) {
   // generator spots: no generator in the menu (the build button builds one on a generator spot anyway)
   const order = vm.cfg.game.genMode === 'spots' ? vm.menuOrder.filter((m) => vm.cfg.buildings[m - 1]?.name !== 'generator') : vm.menuOrder;
@@ -738,6 +840,8 @@ function drawBuildWheel(ctx, vm, p) {
   diff = ((diff % n) + n + n / 2) % n - n / 2;
   st.pos += diff * 0.25;
   const alpha = Math.min(1, (WHEEL_SHOW_MS - age) / WHEEL_FADE_MS);
+  const style = menuStyleOverride || vm.cfg.game.buildMenuStyle || 'row';
+  if (style !== 'ring') { drawBuildStrip(ctx, vm, p, order, alpha, style === 'column'); return; }
   const step = 360 / n;
   // hold-to-choose: the pointer sweeps clockwise towards the next building; when it gets there the selection moves
   // and pointer and wheel turn back together (counter-clockwise), bringing that building into the ring

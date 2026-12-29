@@ -6,7 +6,7 @@ import { VERSION } from './version.js';
 import { GAME } from '../sim/data.js';
 import { loadAssets, drawSprite } from './assets.js';
 import { inputOpts, initInput, readPlayer, readOnline, heldKeys, isHeld, keyPressed, clearPressed, gamepads, padPressedAny, latchPads, endTick, typing } from './input.js';
-import { renderCouch, renderOnline, renderSpectator, spectatorMinimapRect, drawBuildTree, TREE_KEYS, addEffects, addMessages, stepEffects, clearEffects, text as drawText, W, H, COLORS, TEAM_NAMES } from './render.js';
+import { renderCouch, renderOnline, renderSpectator, spectatorMinimapRect, drawBuildTree, TREE_KEYS, cycleMenuStyle, addEffects, addMessages, stepEffects, clearEffects, text as drawText, W, H, COLORS, TEAM_NAMES } from './render.js';
 import { fromWorld } from './viewmodel.js';
 import { unlockAudio, play, toggleMute, alertTone } from './audio.js';
 import { NetClient, defaultServerUrl, normalizeServer } from './net.js';
@@ -384,6 +384,11 @@ function treeToggle(mode) {
 }
 
 function update() {
+  // F2 (testing): cycle the building display — row / column / ring
+  if (keyPressed('F2') && (scene === 'couch' || scene === 'onlineGame')) {
+    const st = cycleMenuStyle(scene === 'couch' ? world : net);
+    localNotice = { text: `Building display: ${st} (F2)`, at: performance.now() };
+  }
   // (before `confirm`, which would swallow the Space press)
   if (scene === 'couch' && world) treeToggle(world.cfg.game.buildMode);
   else if (scene === 'onlineGame') treeToggle(net.cfg?.game?.buildMode);
@@ -602,6 +607,7 @@ function draw() {
     }
     if (net.status === 'connecting') drawText(ctx, 'Connection lost — reconnecting…', 960, 80, 30, '#ff6b6b', 'center', 'middle');
     drawNotice(net.notice);
+    drawNotice(localNotice);
     if (onlineMenu) {
       ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(0, 0, W, H);
       drawText(ctx, 'MENU', 960, 420, 80, '#fff', 'center', 'middle');

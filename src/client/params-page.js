@@ -153,6 +153,7 @@ const SECTIONS = [
   ['Online HUD', [
     ['buildHoldWheel', 'Hold build to choose', 'On: hold the build button and the wheel turns to the next building every few tenths of a second; release to build the one in the ring (jumping cancels). Off: pressing build builds at once'],
     ['buildHoldStepSeconds', 'Hold-to-choose speed (s per building)', 'While build is held: how long the pointer takes to reach the next building'],
+    ['buildMenuStyle', 'Building choice display', 'What shows around your pilot when you choose a building: row = a row of buildings above you, column = a column beside you, ring = the wheel around you with the power gauge. F2 cycles them during a game (for testing)'],
     ['buildWheelRadius', 'Build wheel radius (buildings, px)', 'How far from your pilot the buildings sit on the wheel'],
     ['powerWheelRadius', 'Power wheel radius (px)', 'How far from your pilot the power + energy gauge is drawn (around the buildings)'],
     ['buildWheelPointer', 'Build wheel pointer (clock hour)', 'Where the pointer of the round building display around your pilot sits: 3 = right, 2 = up-right, 12 = top'],
@@ -174,7 +175,7 @@ const SECTIONS = [
     ['aiThreatRange', 'Threat distance', 'Enemy ships this close to a planet count as an attack on it'],
   ]],
 ];
-const CHOICES = { onlineMapStyle: ['circular', 'rectangle', 'classic'], couchMapStyle: ['classic', 'circular', 'rectangle'], jetpackDirection: ['feet', 'planet', 'screen'], aiTuningSet: ['auto', '1', '2'] };
+const CHOICES = { buildMenuStyle: ['row', 'column', 'ring'], onlineMapStyle: ['circular', 'rectangle', 'classic'], couchMapStyle: ['classic', 'circular', 'rectangle'], jetpackDirection: ['feet', 'planet', 'screen'], aiTuningSet: ['auto', '1', '2'] };
 const SKIP_TABLE_KEYS = new Set(['name', 'menu', 'sprite', 'label', 'sound', 'buildUnit', 'bullet', 'targets', 'type']);
 
 let ov = loadOverrides();
