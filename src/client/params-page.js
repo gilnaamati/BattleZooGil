@@ -1,8 +1,8 @@
 // @ts-check
 // The parameters page: every game parameter in foldable sections, saved as overrides in this browser.
-import { AI_TUNING_SETS, AI_STYLE_LABELS, makeConfig, setKind } from '../sim/data.js';
-import { loadOverrides, saveOverrides, countChanged, setOf } from './params.js';
-import { VERSION } from './version.js';
+import { AI_TUNING_SETS, AI_STYLE_LABELS, makeConfig, setKind } from '../sim/data.js?v=25bf874';
+import { loadOverrides, saveOverrides, countChanged, setOf } from './params.js?v=25bf874';
+import { VERSION } from './version.js?v=25bf874';
 
 /** [title, [key, label, help][]] — sections of the general game parameters
  * @type {[string, string[][]][]} */

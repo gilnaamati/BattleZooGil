@@ -1,9 +1,9 @@
 // @ts-check
 // Renderer: couch split-screen (original dashboard art) and online full-screen view with its own HUD.
 // Everything is drawn from a ViewModel (see viewmodel.js), so local and online games share this code.
-import { ldx, ldy, pdist } from '../sim/gm.js';
-import { CAROUSEL_ORDER } from '../sim/data.js';
-import { SPRITES, drawSprite, teamSheet, silhouetteSheet } from './assets.js';
+import { ldx, ldy, pdist } from '../sim/gm.js?v=25bf874';
+import { CAROUSEL_ORDER } from '../sim/data.js?v=25bf874';
+import { SPRITES, drawSprite, teamSheet, silhouetteSheet } from './assets.js?v=25bf874';
 
 /** @typedef {import('./viewmodel.js').ViewModel} ViewModel */
 /** @typedef {import('./viewmodel.js').VPilot} VPilot */

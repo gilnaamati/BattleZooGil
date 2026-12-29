@@ -1,18 +1,18 @@
 // @ts-check
 // Bootstrap, scenes and the fixed 60 Hz loop.
 // Scenes: title → couch (local split screen) | online (lobby overlay) → onlineGame.
-import { World } from '../sim/world.js';
-import { VERSION } from './version.js';
-import { GAME } from '../sim/data.js';
-import { loadAssets, drawSprite } from './assets.js';
-import { inputOpts, initInput, readPlayer, readOnline, heldKeys, isHeld, keyPressed, clearPressed, gamepads, padPressedAny, latchPads, endTick, typing } from './input.js';
-import { renderCouch, renderOnline, renderSpectator, spectatorMinimapRect, drawBuildTree, TREE_KEYS, cycleMenuStyle, addEffects, addMessages, stepEffects, clearEffects, text as drawText, W, H, COLORS, TEAM_NAMES } from './render.js';
-import { fromWorld } from './viewmodel.js';
-import { unlockAudio, play, toggleMute, alertTone } from './audio.js';
-import { NetClient, defaultServerUrl, normalizeServer } from './net.js';
-import { loadOverrides, saveOverrides, countChanged, currentConfig, setOf, BUILD_LABELS, GEN_LABELS, controlOptionsOn } from './params.js';
-import { applyConfig } from '../sim/data.js';
-import { spec, initSpectator, toggleSpectator, resetSpectator, setSpectatorMap, panScreen, spectatorView } from './spectator.js';
+import { World } from '../sim/world.js?v=25bf874';
+import { VERSION } from './version.js?v=25bf874';
+import { GAME } from '../sim/data.js?v=25bf874';
+import { loadAssets, drawSprite } from './assets.js?v=25bf874';
+import { inputOpts, initInput, readPlayer, readOnline, heldKeys, isHeld, keyPressed, clearPressed, gamepads, padPressedAny, latchPads, endTick, typing } from './input.js?v=25bf874';
+import { renderCouch, renderOnline, renderSpectator, spectatorMinimapRect, drawBuildTree, TREE_KEYS, cycleMenuStyle, addEffects, addMessages, stepEffects, clearEffects, text as drawText, W, H, COLORS, TEAM_NAMES } from './render.js?v=25bf874';
+import { fromWorld } from './viewmodel.js?v=25bf874';
+import { unlockAudio, play, toggleMute, alertTone } from './audio.js?v=25bf874';
+import { NetClient, defaultServerUrl, normalizeServer } from './net.js?v=25bf874';
+import { loadOverrides, saveOverrides, countChanged, currentConfig, setOf, BUILD_LABELS, GEN_LABELS, controlOptionsOn } from './params.js?v=25bf874';
+import { applyConfig } from '../sim/data.js?v=25bf874';
+import { spec, initSpectator, toggleSpectator, resetSpectator, setSpectatorMap, panScreen, spectatorView } from './spectator.js?v=25bf874';
 
 const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('game'));
 const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));

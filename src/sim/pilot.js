@@ -1,7 +1,7 @@
 // @ts-check
 // Port of obj_man_2 (the bunny pilot) + player_controls / count_res / add_res / build_structure.
-import { COUCH_MENU_ORDER, BUILD_TREE, CAROUSEL_ORDER } from './data.js';
-import { ldx, ldy, pdir, pdist, compareAngles } from './gm.js';
+import { COUCH_MENU_ORDER, BUILD_TREE, CAROUSEL_ORDER } from './data.js?v=25bf874';
+import { ldx, ldy, pdir, pdist, compareAngles } from './gm.js?v=25bf874';
 
 /** @typedef {import('./world.js').World} World */
 /** @typedef {import('./planets.js').Planet} Planet */

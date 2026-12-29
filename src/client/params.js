@@ -4,7 +4,7 @@
 // Three parameter sets: "generators everywhere" at the top level, "generator spots" under .spots and the build-tree
 // mode under .tree. The match's build method (.buildMode) and generator mode (.genMode) come from the game setup
 // card and decide which set a match uses (see setKind in data.js); .editSet is the set the parameters page shows.
-import { makeConfig, setKind } from '../sim/data.js';
+import { makeConfig, setKind } from '../sim/data.js?v=25bf874';
 
 const KEY = 'bz.params';
 const META = new Set(['buildMode', 'genMode', 'editSet']);
